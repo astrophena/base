@@ -142,7 +142,7 @@ func TestMake(t *testing.T) {
 
 func TestMakeContentType(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(r.Header.Get("Content-Type")))
+		w.Write([]byte(r.Header.Get("Content-Type")))
 	}))
 	defer ts.Close()
 
@@ -191,11 +191,11 @@ func TestMakeIgnoreResponse(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/ok" {
 			w.WriteHeader(http.StatusAccepted)
-			_, _ = w.Write([]byte("not JSON"))
+			w.Write([]byte("not JSON"))
 			return
 		}
 		w.WriteHeader(http.StatusBadRequest)
-		_, _ = w.Write([]byte("invalid request"))
+		w.Write([]byte("invalid request"))
 	}))
 	defer ts.Close()
 
@@ -278,7 +278,7 @@ func TestMake_Bytes(t *testing.T) {
 func TestMakeMaxResponseBytes(t *testing.T) {
 	const body = `{"ok":true}`
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(body))
+		w.Write([]byte(body))
 	}))
 	defer ts.Close()
 
@@ -317,7 +317,7 @@ func TestMakeStatusErrorBodyLimit(t *testing.T) {
 		if r.URL.Path == "/exact" {
 			size = limit
 		}
-		_, _ = w.Write([]byte(strings.Repeat("x", size)))
+		w.Write([]byte(strings.Repeat("x", size)))
 	}))
 	defer ts.Close()
 

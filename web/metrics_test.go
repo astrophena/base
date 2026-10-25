@@ -119,7 +119,7 @@ func TestServerMetrics(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /artifact/{id}", func(w http.ResponseWriter, req *http.Request) {
 		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write([]byte("ok"))
+		w.Write([]byte("ok"))
 	})
 	s := &Server{Mux: mux, MetricsEndpoint: "public"}
 	ctx := metrics.Put(context.Background(), r)
@@ -163,15 +163,15 @@ func TestHijackedConnectionMetrics(t *testing.T) {
 		}
 		defer close(done)
 		if _, err := buffered.WriteString("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: plug\r\n\r\n"); err != nil {
-			_ = conn.Close()
+			conn.Close()
 			return
 		}
 		if err := buffered.Flush(); err != nil {
-			_ = conn.Close()
+			conn.Close()
 			return
 		}
 		<-release
-		_ = conn.Close()
+		conn.Close()
 	})
 	ready := make(chan struct{})
 	sock := filepath.Join(t.TempDir(), "web.sock")

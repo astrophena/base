@@ -30,7 +30,7 @@ func TestSendText(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
 			t.Fatal(err)
 		}
-		_, _ = w.Write([]byte(`{"ok":true,"result":{"message_id":42}}`))
+		w.Write([]byte(`{"ok":true,"result":{"message_id":42}}`))
 	}))
 	c := New(Config{
 		Token:      "secret",
@@ -84,7 +84,7 @@ func TestSendSplitsRenderedText(t *testing.T) {
 			t.Fatal(err)
 		}
 		requests = append(requests, req)
-		_, _ = w.Write([]byte(`{"ok":true,"result":{"message_id":42}}`))
+		w.Write([]byte(`{"ok":true,"result":{"message_id":42}}`))
 	}))
 	c := New(Config{
 		Token:      "secret",
@@ -140,7 +140,7 @@ func TestSendMediaGroupWithSingletonTail(t *testing.T) {
 			for i := range items {
 				items[i].MessageID = i + 1
 			}
-			_ = json.NewEncoder(w).Encode(struct {
+			json.NewEncoder(w).Encode(struct {
 				OK     bool          `json:"ok"`
 				Result []sentMessage `json:"result"`
 			}{
@@ -155,7 +155,7 @@ func TestSendMediaGroupWithSingletonTail(t *testing.T) {
 			if req.Photo == "" || req.Keyboard == nil || req.Caption != "" {
 				t.Errorf("last media item = %+v", req)
 			}
-			_, _ = w.Write([]byte(`{"ok":true,"result":{"message_id":11}}`))
+			w.Write([]byte(`{"ok":true,"result":{"message_id":11}}`))
 		default:
 			t.Errorf("unexpected request %d", len(methods))
 		}
@@ -198,7 +198,7 @@ func TestSendVideo(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
 			t.Fatal(err)
 		}
-		_, _ = w.Write([]byte(`{"ok":true,"result":{"message_id":7}}`))
+		w.Write([]byte(`{"ok":true,"result":{"message_id":7}}`))
 	}))
 	c := New(Config{
 		Token:      "secret",
@@ -229,11 +229,11 @@ func TestSendReturnsPartialIDs(t *testing.T) {
 	httpc := testutil.MockHTTPClient(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		calls++
 		if calls == 1 {
-			_, _ = w.Write([]byte(`{"ok":true,"result":{"message_id":7}}`))
+			w.Write([]byte(`{"ok":true,"result":{"message_id":7}}`))
 			return
 		}
 		w.WriteHeader(http.StatusBadRequest)
-		_, _ = w.Write([]byte(`{"ok":false,"error_code":400,"description":"bad request"}`))
+		w.Write([]byte(`{"ok":false,"error_code":400,"description":"bad request"}`))
 	}))
 	c := New(Config{
 		Token:      "secret",
@@ -307,10 +307,10 @@ func TestRetryAfter(t *testing.T) {
 		calls++
 		if calls == 1 {
 			w.WriteHeader(http.StatusTooManyRequests)
-			_, _ = w.Write([]byte(`{"ok":false,"error_code":429,"description":"` + token + `","parameters":{"retry_after":17}}`))
+			w.Write([]byte(`{"ok":false,"error_code":429,"description":"` + token + `","parameters":{"retry_after":17}}`))
 			return
 		}
-		_, _ = w.Write([]byte(`{"ok":true,"result":{"message_id":42}}`))
+		w.Write([]byte(`{"ok":true,"result":{"message_id":42}}`))
 	}))
 	c := New(Config{
 		Token:      token,

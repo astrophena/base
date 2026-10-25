@@ -71,7 +71,7 @@ func doNothing(b *bytes.Buffer) error {
 func doRefresh(b *bytes.Buffer) error {
 	s := b.String()
 	b.Reset()
-	_, _ = b.WriteString(s)
+	b.WriteString(s)
 	return nil
 }
 

@@ -100,7 +100,7 @@ func Main(app App) {
 	fs := flag.NewFlagSet(os.Args[0], flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.Var(logLevelFlag{level}, "log-level", "Log level (debug, info, warn, error).")
-	_ = fs.Parse(os.Args[1:]) // Ignore errors; we only care about log-level.
+	fs.Parse(os.Args[1:]) // Ignore errors; we only care about log-level.
 
 	l := newLogger(os.Stderr, level)
 	ctx := logger.Put(context.Background(), l)
