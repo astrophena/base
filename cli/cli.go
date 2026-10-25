@@ -299,7 +299,7 @@ func newLogger(w io.Writer, level *slog.LevelVar) *logger.Logger {
 
 	var handler slog.Handler
 	if f, ok := w.(*os.File); ok && IsTerminal(int(f.Fd())) {
-		handler = tint.NewHandler(w, opts)
+		handler = tint.NewTextHandler(w, opts)
 	} else {
 		handler = slog.NewJSONHandler(w, &slog.HandlerOptions{
 			Level:       l.Level,
