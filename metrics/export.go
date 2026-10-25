@@ -5,7 +5,6 @@
 package metrics
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -17,20 +16,32 @@ import (
 
 type snapshot struct {
 	d      *descriptor
-	series []*series
+	series []series
+}
+
+// workspace holds a scrape until its output is written.
+// A registry caches a bounded workspace between scrapes.
+type workspace struct {
+	output     []byte
+	snapshots  []snapshot
+	samples    []series
+	counts     []uint64
+	collectors []collector
+	recorder   Recorder
 }
 
 // Write writes a Prometheus text snapshot. If a collector fails, nothing is
 // written. If w fails, it may contain part of a snapshot.
 func (r *Registry) Write(ctx context.Context, w io.Writer) error {
-	data, err := r.gather(ctx)
-	if err != nil {
+	s := r.acquire()
+	defer r.release(s)
+
+	if err := r.gather(ctx, s); err != nil {
 		return err
 	}
-	if _, err := w.Write(data); err != nil {
-		return err
-	}
-	return nil
+
+	_, err := w.Write(s.output)
+	return err
 }
 
 // Handler serves snapshots on GET. A failed scrape returns HTTP 503.
@@ -41,109 +52,258 @@ func (r *Registry) Handler() http.Handler {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		data, err := r.gather(req.Context())
-		if err != nil {
+		s := r.acquire()
+		defer r.release(s)
+
+		if err := r.gather(req.Context(), s); err != nil {
 			http.Error(w, "metrics collection failed", http.StatusServiceUnavailable)
 			return
 		}
+
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
-		_, _ = w.Write(data)
+		w.Write(s.output)
 	})
 }
 
-func (r *Registry) gather(ctx context.Context) ([]byte, error) {
-	r.mu.RLock()
-	all := make(map[string]*snapshot, len(r.families))
-	for name, f := range r.families {
-		s := &snapshot{d: f.d, series: make([]*series, 0, len(f.series))}
-		for _, item := range f.series {
-			s.series = append(s.series, &series{
-				labels: slices.Clone(item.labels), value: item.value,
-				counts: slices.Clone(item.counts), count: item.count,
-			})
-		}
-		all[name] = s
-	}
-	collectors := slices.Clone(r.collectors)
-	r.mu.RUnlock()
+func (r *Registry) acquire() *workspace {
+	r.cacheMu.Lock()
+	s := r.cache
+	r.cache = nil
+	r.cacheMu.Unlock()
 
-	for _, c := range collectors {
-		rec := &Recorder{defs: c.defs, values: make(map[*descriptor]map[string]*series)}
-		if err := c.collect(ctx, rec); err != nil {
-			return nil, fmt.Errorf("metrics: collect: %w", err)
-		}
-		if rec.err != nil {
-			return nil, rec.err
-		}
-		for d, values := range rec.values {
-			for _, value := range values {
-				all[d.name].series = append(all[d.name].series, value)
-			}
+	if s == nil {
+		s = &workspace{
+			recorder: Recorder{
+				values: make(map[*descriptor]*family),
+			},
 		}
 	}
 
-	names := make([]string, 0, len(all))
-	for name := range all {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	var buf bytes.Buffer
-	for _, name := range names {
-		s := all[name]
-		fmt.Fprintf(&buf, "# HELP %s %s\n# TYPE %s %s\n", name, escape(s.d.help, false), name, s.d.kind)
-		slices.SortFunc(s.series, func(a, b *series) int {
-			return slices.Compare(a.labels, b.labels)
-		})
-		for _, item := range s.series {
-			writeSeries(&buf, s.d, item)
-		}
-	}
-	return buf.Bytes(), nil
-}
-
-func writeSeries(buf *bytes.Buffer, d *descriptor, s *series) {
-	if d.kind != histogramKind {
-		writeSample(buf, d.name, d.labels, s.labels, s.value, "", "")
-		return
-	}
-	var cumulative uint64
-	for i, count := range s.counts {
-		cumulative += count
-		writeSample(buf, d.name+"_bucket", d.labels, s.labels, float64(cumulative), "le", formatFloat(d.buckets[i]))
-	}
-	writeSample(buf, d.name+"_bucket", d.labels, s.labels, float64(s.count), "le", "+Inf")
-	writeSample(buf, d.name+"_sum", d.labels, s.labels, s.value, "", "")
-	writeSample(buf, d.name+"_count", d.labels, s.labels, float64(s.count), "", "")
-}
-
-func writeSample(buf *bytes.Buffer, name string, keys, values []string, value float64, extraKey, extraValue string) {
-	buf.WriteString(name)
-	if len(keys) != 0 || extraKey != "" {
-		buf.WriteByte('{')
-		for i, key := range keys {
-			if i > 0 {
-				buf.WriteByte(',')
-			}
-			fmt.Fprintf(buf, "%s=\"%s\"", key, escape(values[i], true))
-		}
-		if extraKey != "" {
-			if len(keys) != 0 {
-				buf.WriteByte(',')
-			}
-			fmt.Fprintf(buf, "%s=\"%s\"", extraKey, extraValue)
-		}
-		buf.WriteByte('}')
-	}
-	fmt.Fprintf(buf, " %s\n", formatFloat(value))
-}
-
-func escape(s string, quote bool) string {
-	s = strings.ReplaceAll(s, "\\", "\\\\")
-	s = strings.ReplaceAll(s, "\n", "\\n")
-	if quote {
-		s = strings.ReplaceAll(s, "\"", "\\\"")
-	}
 	return s
 }
 
-func formatFloat(v float64) string { return strconv.FormatFloat(v, 'g', -1, 64) }
+func (r *Registry) release(s *workspace) {
+	// Check before pruning so transient cardinality cannot grow retained maps.
+	keep := cap(s.output) <= 256<<10 &&
+		cap(s.snapshots) <= 256 &&
+		cap(s.samples) <= 1024 &&
+		cap(s.counts) <= 8192 &&
+		cap(s.collectors) <= 256 &&
+		len(s.recorder.values) <= 256
+
+	var series, labels, size int
+	for d, f := range s.recorder.values {
+		series += cap(f.ordered)
+		n := 0
+		for _, item := range f.ordered {
+			labels += cap(item.labels)
+			size += len(item.key) + len(item.text)
+			for _, label := range item.labels {
+				size += len(label)
+			}
+			if !item.seen {
+				delete(f.series, item.key)
+				continue
+			}
+			item.seen = false
+			f.ordered[n] = item
+			n++
+		}
+		clear(f.ordered[n:])
+		f.ordered = f.ordered[:n]
+		if n == 0 {
+			delete(s.recorder.values, d)
+		}
+	}
+
+	keep = keep && series <= 1024 && labels <= 2048 && size <= 128<<10
+
+	clear(s.snapshots)
+	clear(s.samples)
+	clear(s.collectors)
+	s.output = s.output[:0]
+	s.snapshots = s.snapshots[:0]
+	s.samples = s.samples[:0]
+	s.counts = s.counts[:0]
+	s.collectors = s.collectors[:0]
+	s.recorder.defs = nil
+	s.recorder.err = nil
+
+	if keep {
+		r.cacheMu.Lock()
+		if r.cache == nil {
+			r.cache = s
+		}
+		r.cacheMu.Unlock()
+	}
+}
+
+func (r *Registry) snapshot(s *workspace) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	var samples, counts int
+	for _, f := range r.ordered {
+		samples += len(f.ordered)
+		counts += len(f.ordered) * len(f.d.buckets)
+	}
+	s.samples = slices.Grow(s.samples, samples)
+	s.counts = slices.Grow(s.counts, counts)
+	for _, f := range r.ordered {
+		start := len(s.samples)
+		for _, item := range f.ordered {
+			v := *item
+			i := len(s.counts)
+			s.counts = append(s.counts, v.counts...)
+			v.counts = s.counts[i:]
+			s.samples = append(s.samples, v)
+		}
+		s.snapshots = append(s.snapshots, snapshot{
+			d:      f.d,
+			series: s.samples[start:],
+		})
+	}
+
+	s.collectors = append(s.collectors, r.collectors...)
+}
+
+func (r *Registry) gather(ctx context.Context, s *workspace) error {
+	r.snapshot(s)
+
+	rec := &s.recorder
+	for _, c := range s.collectors {
+		rec.defs = c.defs
+		if err := c.collect(ctx, rec); err != nil {
+			return fmt.Errorf("metrics: collect: %w", err)
+		}
+		if rec.err != nil {
+			return rec.err
+		}
+	}
+
+	size := 0
+	for i := range s.snapshots {
+		f := &s.snapshots[i]
+		if values := rec.values[f.d]; values != nil {
+			start := len(s.samples)
+			s.samples = append(s.samples, f.series...)
+			for _, item := range values.ordered {
+				if item.seen {
+					s.samples = append(s.samples, *item)
+				}
+			}
+			if len(f.series) > 0 {
+				slices.SortFunc(s.samples[start:], func(a, b series) int {
+					return slices.Compare(a.labels, b.labels)
+				})
+			}
+			f.series = s.samples[start:]
+		}
+		if cap(s.output) == 0 {
+			base, lines := f.d.sampleSize()
+			size += len(f.d.header) + len(f.series)*base
+			for _, item := range f.series {
+				size += lines * len(item.text)
+			}
+		}
+	}
+
+	if cap(s.output) == 0 {
+		s.output = make([]byte, 0, size)
+	}
+
+	for _, f := range s.snapshots {
+		s.output = append(s.output, f.d.header...)
+		for i := range f.series {
+			s.output = appendSeries(s.output, f.d, &f.series[i])
+		}
+	}
+
+	return nil
+}
+
+func appendSeries(buf []byte, d *descriptor, s *series) []byte {
+	if d.kind != histogramKind {
+		return appendSample(buf, d.name, s.text, s.value, "")
+	}
+
+	var cumulative uint64
+	for i, count := range s.counts {
+		cumulative += count
+		buf = appendSample(buf, d.bucketName, s.text, float64(cumulative), d.bucketLabels[i])
+	}
+	buf = appendSample(buf, d.bucketName, s.text, float64(s.count), "+Inf")
+	buf = appendSample(buf, d.sumName, s.text, s.value, "")
+	return appendSample(buf, d.countName, s.text, float64(s.count), "")
+}
+
+func appendSample(buf []byte, name, labels string, value float64, boundary string) []byte {
+	buf = append(buf, name...)
+	if labels != "" || boundary != "" {
+		buf = append(buf, '{')
+		buf = append(buf, labels...)
+		if boundary != "" {
+			if labels != "" {
+				buf = append(buf, ',')
+			}
+			buf = append(buf, "le=\""...)
+			buf = append(buf, boundary...)
+			buf = append(buf, '"')
+		}
+		buf = append(buf, '}')
+	}
+
+	buf = append(buf, ' ')
+	buf = strconv.AppendFloat(buf, value, 'g', -1, 64)
+	return append(buf, '\n')
+}
+
+// sampleSize bounds the bytes per series without label text and counts its samples.
+func (d *descriptor) sampleSize() (int, int) {
+	// A finite float64 needs at most 24 bytes in 'g' format, plus space and newline.
+	const number = 26
+
+	lines := 1
+	size := len(d.name) + number
+	if d.kind == histogramKind {
+		lines = len(d.buckets) + 3
+		size = (lines-2)*(len(d.bucketName)+number+len(`{le=""}`)) +
+			len(d.sumName) + len(d.countName) + 2*number + len("+Inf")
+		for _, boundary := range d.bucketLabels {
+			size += len(boundary)
+		}
+	}
+
+	if len(d.labels) > 0 {
+		size += 2
+		if d.kind == histogramKind {
+			size += lines
+		}
+	}
+
+	return size, lines
+}
+
+func writeEscaped(buf *strings.Builder, s string, quote bool) {
+	chars := "\\\n"
+	if quote {
+		chars = "\\\n\""
+	}
+
+	for {
+		i := strings.IndexAny(s, chars)
+		if i < 0 {
+			buf.WriteString(s)
+			return
+		}
+
+		buf.WriteString(s[:i])
+		buf.WriteByte('\\')
+		if s[i] == '\n' {
+			buf.WriteByte('n')
+		} else {
+			buf.WriteByte(s[i])
+		}
+		s = s[i+1:]
+	}
+}

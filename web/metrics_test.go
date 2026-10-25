@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -17,8 +18,98 @@ import (
 	"testing"
 	"time"
 
+	"go.astrophena.name/base/logger"
 	"go.astrophena.name/base/metrics"
 )
+
+func TestMetricsRequestLogging(t *testing.T) {
+	cases := []struct {
+		name   string
+		method string
+		path   string
+		status int
+		want   string
+	}{
+		{
+			name:   "debug scrape",
+			method: http.MethodGet,
+			path:   "/debug/metrics",
+			status: http.StatusOK,
+			want:   "DEBUG",
+		},
+		{
+			name:   "failed scrape",
+			method: http.MethodGet,
+			path:   "/debug/metrics",
+			status: http.StatusServiceUnavailable,
+			want:   "INFO",
+		},
+		{
+			name:   "redirected scrape",
+			method: http.MethodGet,
+			path:   "/debug/metrics",
+			status: http.StatusTemporaryRedirect,
+			want:   "INFO",
+		},
+		{
+			name:   "other method",
+			method: http.MethodPost,
+			path:   "/debug/metrics",
+			status: http.StatusOK,
+			want:   "INFO",
+		},
+		{
+			name:   "other route",
+			method: http.MethodGet,
+			path:   "/other",
+			status: http.StatusOK,
+			want:   "INFO",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			level := new(slog.LevelVar)
+			level.Set(slog.LevelDebug)
+			l := &logger.Logger{
+				Logger: slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{
+					Level: level,
+				})),
+				Level: level,
+			}
+
+			r := new(metrics.Registry)
+			if err := RegisterMetrics(r); err != nil {
+				t.Fatal(err)
+			}
+
+			mux := http.NewServeMux()
+			mux.HandleFunc(tc.path, func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.status)
+			})
+			s := &Server{
+				Mux: mux,
+			}
+			ctx := metrics.Put(logger.Put(context.Background(), l), r)
+			s.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(tc.method, tc.path, nil).WithContext(ctx))
+
+			if !strings.Contains(logs.String(), `"level":"`+tc.want+`"`) || !strings.Contains(logs.String(), `"msg":"handled request"`) {
+				t.Fatalf("missing completion log: %s", &logs)
+			}
+
+			var buf bytes.Buffer
+			if err := r.Write(ctx, &buf); err != nil {
+				t.Fatal(err)
+			}
+
+			want := fmt.Sprintf(`http_server_requests_total{endpoint="server",method="%s",route="%s",status="%d"} 1`, tc.method, tc.path, tc.status)
+			if !strings.Contains(buf.String(), want) {
+				t.Fatalf("missing request metric %q", want)
+			}
+		})
+	}
+}
 
 func TestServerMetrics(t *testing.T) {
 	r := new(metrics.Registry)

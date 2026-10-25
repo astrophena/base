@@ -37,7 +37,8 @@ var (
 )
 
 // Server serves requests from Mux with logging, security headers, and static
-// files. Mux must be set before using the server.
+// files. Mux must be set before using the server. Successful GET /debug/metrics
+// requests log at debug level; other request completions log at info level.
 //
 // Configure Server before calling [Server.StaticHashName], [Server.ServeHTTP],
 // or [Server.ListenAndServe]. Do not change its fields afterward.
@@ -204,7 +205,11 @@ func (s *Server) logRequest(next http.Handler) http.Handler {
 			elapsed := time.Since(start)
 			mw.Adjust(inFlight, -1, endpoint, method, route)
 			s.recordRequest(ctx, endpoint, method, route, recorder.status, recorder.size, elapsed)
-			logger.Info(ctx, "handled request",
+			level := slog.LevelInfo
+			if r.Method == http.MethodGet && r.URL.Path == "/debug/metrics" && recorder.status >= 200 && recorder.status < 300 {
+				level = slog.LevelDebug
+			}
+			logger.Get(ctx).LogAttrs(ctx, level, "handled request",
 				slog.Int("status", recorder.status),
 				slog.Int("size", recorder.size),
 				slog.Duration("duration", elapsed),

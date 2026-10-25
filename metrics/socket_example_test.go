@@ -34,7 +34,9 @@ import (
 // should sleep. Counters start at zero each time the process starts.
 func Example_socketActivatedService() { service.Run(new(socketMetricService)) }
 
-type socketMetricService struct{ requests *metrics.Counter }
+type socketMetricService struct {
+	requests *metrics.Counter
+}
 
 func (s *socketMetricService) RegisterMetrics(_ context.Context, r *metrics.Registry) error {
 	s.requests = metrics.MustCounter("example_requests_total", "Requests handled.")
@@ -45,7 +47,9 @@ func (s *socketMetricService) AdminEndpoint(_ context.Context) (*service.Endpoin
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /hello", func(w http.ResponseWriter, r *http.Request) {
 		metrics.Get(r.Context()).Add(s.requests, 1)
-		_, _ = w.Write([]byte("hello\n"))
+		w.Write([]byte("hello\n"))
 	})
-	return &service.EndpointConfig{Mux: mux}, nil
+	return &service.EndpointConfig{
+		Mux: mux,
+	}, nil
 }

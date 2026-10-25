@@ -1,0 +1,36 @@
+# HELP collected Collected.
+# TYPE collected gauge
+collected{room="a"} 19
+collected{room="z"} 21
+# HELP duration Duration.
+# TYPE duration histogram
+duration_bucket{kind="a",le="-1"} 1
+duration_bucket{kind="a",le="0"} 1
+duration_bucket{kind="a",le="0.005"} 2
+duration_bucket{kind="a",le="1e+20"} 2
+duration_bucket{kind="a",le="+Inf"} 3
+duration_sum{kind="a"} 1e+30
+duration_count{kind="a"} 3
+duration_bucket{kind="z",le="-1"} 0
+duration_bucket{kind="z",le="0"} 1
+duration_bucket{kind="z",le="0.005"} 1
+duration_bucket{kind="z",le="1e+20"} 1
+duration_bucket{kind="z",le="+Inf"} 1
+duration_sum{kind="z"} 0
+duration_count{kind="z"} 1
+# HELP empty No labels.
+# TYPE empty histogram
+empty_bucket{le="1"} 9.007199254740992e+15
+empty_bucket{le="+Inf"} 9.007199254740992e+15
+empty_sum 0
+empty_count 9.007199254740992e+15
+# HELP jobs_total Jobs\\done\nnow
+# TYPE jobs_total counter
+jobs_total{kind="a\"b\\c\nd",target="кириллица"} 3
+jobs_total{kind="z",target=""} 2
+# HELP value Values.
+# TYPE value gauge
+value{kind="huge"} 1e+20
+value{kind="max"} -1.7976931348623157e+308
+value{kind="negative_zero"} -0
+value{kind="tiny"} 1e-20

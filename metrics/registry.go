@@ -10,19 +10,25 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"sync"
 )
 
 type series struct {
 	labels []string
+	text   string
+	key    string
+	seen   bool
 	value  float64
 	counts []uint64
 	count  uint64
 }
 
 type family struct {
-	d      *descriptor
-	series map[string]*series
+	d         *descriptor
+	series    map[string]*series
+	ordered   []*series
+	collected bool
 }
 
 type collector struct {
@@ -36,6 +42,10 @@ type Registry struct {
 	mu         sync.RWMutex
 	families   map[string]*family
 	collectors []collector
+	ordered    []*family
+
+	cacheMu sync.Mutex
+	cache   *workspace
 }
 
 // Register adds metrics that the program updates with a Writer. It returns an
@@ -92,6 +102,7 @@ func (r *Registry) register(metrics []Metric, collected bool, collect func(conte
 		used[d.name] = true
 		defs[d] = true
 	}
+
 	// Histogram samples reserve these names even when the family is registered later.
 	for name, f := range r.families {
 		if f.d.kind == histogramKind {
@@ -102,6 +113,7 @@ func (r *Registry) register(metrics []Metric, collected bool, collect func(conte
 			}
 		}
 	}
+
 	for _, m := range metrics {
 		d := m.descriptor()
 		if d.kind != histogramKind {
@@ -113,23 +125,43 @@ func (r *Registry) register(metrics []Metric, collected bool, collect func(conte
 			}
 		}
 	}
+
 	for _, m := range metrics {
 		d := m.descriptor()
-		f := &family{d: d, series: make(map[string]*series)}
+		f := &family{
+			d:         d,
+			series:    make(map[string]*series),
+			collected: collected,
+		}
 		if !collected && len(d.labels) == 0 {
-			f.series[""] = &series{counts: make([]uint64, len(d.buckets))}
+			s := &series{
+				counts: make([]uint64, len(d.buckets)),
+			}
+			f.series[""] = s
+			f.ordered = append(f.ordered, s)
 		}
 		r.families[d.name] = f
+		i, _ := slices.BinarySearchFunc(r.ordered, d.name, func(f *family, name string) int {
+			return strings.Compare(f.d.name, name)
+		})
+		r.ordered = slices.Insert(r.ordered, i, f)
 	}
+
 	if collected {
-		r.collectors = append(r.collectors, collector{defs, collect})
+		r.collectors = append(r.collectors, collector{
+			defs,
+			collect,
+		})
 	}
+
 	return nil
 }
 
 // Writer records values. Its zero value does nothing. It panics if a metric
 // is unregistered, has the wrong number of labels, or receives an invalid value.
-type Writer struct{ r *Registry }
+type Writer struct {
+	r *Registry
+}
 
 // Add increases c by a finite, nonnegative delta.
 func (w Writer) Add(c *Counter, delta float64, labels ...string) {
@@ -140,6 +172,7 @@ func (w Writer) Add(c *Counter, delta float64, labels ...string) {
 	if c == nil {
 		panic("metrics: nil counter")
 	}
+
 	w.r.update(&c.d, labels, func(s *series) {
 		next := s.value + delta
 		validValue(next, true)
@@ -156,6 +189,7 @@ func (w Writer) Set(g *Gauge, value float64, labels ...string) {
 	if g == nil {
 		panic("metrics: nil gauge")
 	}
+
 	w.r.update(&g.d, labels, func(s *series) { s.value = value })
 }
 
@@ -168,6 +202,7 @@ func (w Writer) Adjust(g *Gauge, delta float64, labels ...string) {
 	if g == nil {
 		panic("metrics: nil gauge")
 	}
+
 	w.r.update(&g.d, labels, func(s *series) {
 		next := s.value + delta
 		validValue(next, false)
@@ -175,7 +210,7 @@ func (w Writer) Adjust(g *Gauge, delta float64, labels ...string) {
 	})
 }
 
-// Observe records one finite value in h.
+// Observe records a finite value in h.
 func (w Writer) Observe(h *Histogram, value float64, labels ...string) {
 	if w.r == nil {
 		return
@@ -184,6 +219,7 @@ func (w Writer) Observe(h *Histogram, value float64, labels ...string) {
 	if h == nil {
 		panic("metrics: nil histogram")
 	}
+
 	w.r.update(&h.d, labels, func(s *series) {
 		next := s.value + value
 		validValue(next, false)
@@ -211,29 +247,69 @@ func (r *Registry) update(d *descriptor, labels []string, change func(*series)) 
 	if f == nil || f.d != d || len(labels) != len(d.labels) {
 		panic("metrics: unregistered definition or wrong label count")
 	}
-	key := labelKey(labels)
-	s := f.series[key]
+
+	var scratch [256]byte
+	key := appendKey(scratch[:0], labels)
+	s := f.series[string(key)]
 	if s == nil {
-		s = &series{labels: slices.Clone(labels), counts: make([]uint64, len(d.buckets))}
-		f.series[key] = s
+		s = f.add(string(key), labels)
 	}
+
 	change(s)
 }
 
-func labelKey(labels []string) string {
-	var buf []byte
+func appendKey(buf []byte, labels []string) []byte {
 	for _, label := range labels {
 		buf = binary.AppendUvarint(buf, uint64(len(label)))
 		buf = append(buf, label...)
 	}
-	return string(buf)
+
+	return buf
+}
+
+func (f *family) add(key string, labels []string) *series {
+	s := &series{
+		labels: slices.Clone(labels),
+		key:    key,
+		counts: make([]uint64, len(f.d.buckets)),
+	}
+	size := len(key) + 4*len(labels)
+	for _, name := range f.d.labels {
+		size += len(name)
+	}
+
+	var text strings.Builder
+	text.Grow(size)
+	for i, label := range labels {
+		if i > 0 {
+			text.WriteByte(',')
+		}
+		text.WriteString(f.d.labels[i])
+		text.WriteString(`="`)
+		writeEscaped(&text, label, true)
+		text.WriteByte('"')
+	}
+
+	if f.collected {
+		for i, label := range s.labels {
+			s.labels[i] = strings.Clone(label)
+		}
+	}
+
+	s.text = text.String()
+	f.series[key] = s
+	i, _ := slices.BinarySearchFunc(f.ordered, s.labels, func(s *series, labels []string) int {
+		return slices.Compare(s.labels, labels)
+	})
+	f.ordered = slices.Insert(f.ordered, i, s)
+	return s
 }
 
 // Recorder receives current values from a collector. A bad or duplicate value
-// makes the scrape fail.
+// makes the scrape fail. A Recorder is valid only during its collector callback.
 type Recorder struct {
 	defs   map[*descriptor]bool
-	values map[*descriptor]map[string]*series
+	values map[*descriptor]*family
 	err    error
 }
 
@@ -243,6 +319,7 @@ func (r *Recorder) Counter(c *Counter, value float64, labels ...string) {
 		r.err = fmt.Errorf("metrics: nil collector counter")
 		return
 	}
+
 	r.record(&c.d, value, true, labels)
 }
 
@@ -252,6 +329,7 @@ func (r *Recorder) Gauge(g *Gauge, value float64, labels ...string) {
 		r.err = fmt.Errorf("metrics: nil collector gauge")
 		return
 	}
+
 	r.record(&g.d, value, false, labels)
 }
 
@@ -263,13 +341,28 @@ func (r *Recorder) record(d *descriptor, value float64, nonnegative bool, labels
 		r.err = fmt.Errorf("metrics: invalid collector value for %q", d.name)
 		return
 	}
-	if r.values[d] == nil {
-		r.values[d] = make(map[string]*series)
+
+	f := r.values[d]
+	if f == nil {
+		f = &family{
+			d:         d,
+			series:    make(map[string]*series),
+			collected: true,
+		}
+		r.values[d] = f
 	}
-	key := labelKey(labels)
-	if _, ok := r.values[d][key]; ok {
+
+	var scratch [256]byte
+	key := appendKey(scratch[:0], labels)
+	s := f.series[string(key)]
+	if s == nil {
+		s = f.add(string(key), labels)
+	}
+	if s.seen {
 		r.err = fmt.Errorf("metrics: duplicate collector sample for %q", d.name)
 		return
 	}
-	r.values[d][key] = &series{labels: slices.Clone(labels), value: value}
+
+	s.value = value
+	s.seen = true
 }

@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 
 	"go.astrophena.name/base/ctxkey"
@@ -35,10 +36,16 @@ const (
 )
 
 type descriptor struct {
-	name, help string
-	labels     []string
-	buckets    []float64
-	kind       kind
+	name    string
+	labels  []string
+	buckets []float64
+	kind    kind
+
+	header       string
+	bucketName   string
+	sumName      string
+	countName    string
+	bucketLabels []string
 }
 
 // Metric is a counter, gauge, or histogram definition. It cannot be changed
@@ -46,13 +53,19 @@ type descriptor struct {
 type Metric interface{ descriptor() *descriptor }
 
 // Counter counts events. It can only increase.
-type Counter struct{ d descriptor }
+type Counter struct {
+	d descriptor
+}
 
 // Gauge holds a value that can rise or fall.
-type Gauge struct{ d descriptor }
+type Gauge struct {
+	d descriptor
+}
 
 // Histogram counts observations in ranges set by its bucket boundaries.
-type Histogram struct{ d descriptor }
+type Histogram struct {
+	d descriptor
+}
 
 func (c *Counter) descriptor() *descriptor   { return &c.d }
 func (g *Gauge) descriptor() *descriptor     { return &g.d }
@@ -64,7 +77,10 @@ func NewCounter(name, help string, labels ...string) (*Counter, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Counter{d}, nil
+
+	return &Counter{
+		d,
+	}, nil
 }
 
 // MustCounter is like NewCounter but panics on an invalid definition.
@@ -73,6 +89,7 @@ func MustCounter(name, help string, labels ...string) *Counter {
 	if err != nil {
 		panic(err)
 	}
+
 	return c
 }
 
@@ -82,7 +99,10 @@ func NewGauge(name, help string, labels ...string) (*Gauge, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Gauge{d}, nil
+
+	return &Gauge{
+		d,
+	}, nil
 }
 
 // MustGauge is like NewGauge but panics on an invalid definition.
@@ -91,17 +111,21 @@ func MustGauge(name, help string, labels ...string) *Gauge {
 	if err != nil {
 		panic(err)
 	}
+
 	return g
 }
 
-// NewHistogram defines a histogram. Buckets must contain at least one finite
-// boundary, in increasing order. An overflow bucket is added automatically.
+// NewHistogram defines a histogram. Buckets must be nonempty and contain
+// finite boundaries in increasing order. An overflow bucket is added automatically.
 func NewHistogram(name, help string, buckets []float64, labels ...string) (*Histogram, error) {
 	d, err := newDescriptor(histogramKind, name, help, labels, buckets)
 	if err != nil {
 		return nil, err
 	}
-	return &Histogram{d}, nil
+
+	return &Histogram{
+		d,
+	}, nil
 }
 
 // MustHistogram is like NewHistogram but panics on an invalid definition.
@@ -110,6 +134,7 @@ func MustHistogram(name, help string, buckets []float64, labels ...string) *Hist
 	if err != nil {
 		panic(err)
 	}
+
 	return h
 }
 
@@ -120,6 +145,7 @@ func newDescriptor(k kind, name, help string, labels []string, buckets []float64
 	if strings.ContainsRune(help, '\x00') {
 		return descriptor{}, fmt.Errorf("metrics: help for %q contains NUL", name)
 	}
+
 	seen := make(map[string]bool, len(labels))
 	for _, label := range labels {
 		if !validName(label, false) || strings.HasPrefix(label, "__") || seen[label] || (k == histogramKind && label == "le") {
@@ -127,6 +153,7 @@ func newDescriptor(k kind, name, help string, labels []string, buckets []float64
 		}
 		seen[label] = true
 	}
+
 	if k == histogramKind {
 		if len(buckets) == 0 {
 			return descriptor{}, fmt.Errorf("metrics: histogram %q has no buckets", name)
@@ -137,7 +164,37 @@ func newDescriptor(k kind, name, help string, labels []string, buckets []float64
 			}
 		}
 	}
-	return descriptor{name: name, help: help, labels: slices.Clone(labels), buckets: slices.Clone(buckets), kind: k}, nil
+
+	d := descriptor{
+		name:    name,
+		labels:  slices.Clone(labels),
+		buckets: slices.Clone(buckets),
+		kind:    k,
+	}
+	var header strings.Builder
+	header.Grow(len(help) + 2*len(name) + len(k) + 18)
+	header.WriteString("# HELP ")
+	header.WriteString(name)
+	header.WriteByte(' ')
+	writeEscaped(&header, help, false)
+	header.WriteString("\n# TYPE ")
+	header.WriteString(name)
+	header.WriteByte(' ')
+	header.WriteString(string(k))
+	header.WriteByte('\n')
+	d.header = header.String()
+
+	if k == histogramKind {
+		d.bucketName = name + "_bucket"
+		d.sumName = name + "_sum"
+		d.countName = name + "_count"
+		d.bucketLabels = make([]string, len(buckets))
+		for i, b := range buckets {
+			d.bucketLabels[i] = strconv.FormatFloat(b, 'g', -1, 64)
+		}
+	}
+
+	return d, nil
 }
 
 func validName(s string, metric bool) bool {
@@ -150,6 +207,7 @@ func validName(s string, metric bool) bool {
 		}
 		return false
 	}
+
 	return true
 }
 
@@ -159,4 +217,8 @@ var registryKey = ctxkey.New[*Registry]("metrics.Registry", nil)
 func Put(ctx context.Context, r *Registry) context.Context { return registryKey.WithValue(ctx, r) }
 
 // Get returns a Writer for ctx. It does nothing if ctx has no registry.
-func Get(ctx context.Context) Writer { return Writer{registryKey.Value(ctx)} }
+func Get(ctx context.Context) Writer {
+	return Writer{
+		registryKey.Value(ctx),
+	}
+}
