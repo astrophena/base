@@ -117,11 +117,11 @@ func TestSetTitle(t *testing.T) {
 }
 
 func lastRender(output string) string {
-	idx := strings.LastIndex(output, "\r")
-	if idx == -1 {
+	_, after, ok := strings.CutLast(output, "\r")
+	if !ok {
 		return output
 	}
-	return output[idx+1:]
+	return after
 }
 
 func ExampleNew() {
