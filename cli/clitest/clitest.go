@@ -12,24 +12,32 @@ import (
 	"io"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 
 	"go.astrophena.name/base/cli"
 )
 
-// Case represents a single test case for a command-line application.
+// Case represents a single test case for an application implementing [cli.App].
 type Case[App cli.App] struct {
 	// Args are the command-line arguments to pass to the application.
 	Args []string
-	// Stdin is the optional standard input to pass to the application.
+	// Stdin supplies standard input. If nil, reads return [io.EOF].
 	Stdin io.Reader
-	// Env are the environment variables to set before running the application.
+	// Env supplies values for [cli.Env.Getenv]. Unlisted variables are empty.
+	// It does not change or inherit the process environment.
 	Env map[string]string
+	// Parallel runs the case in parallel with other parallel subtests. Setup,
+	// input, and shared fixtures must be safe for concurrent use. As with
+	// [testing.T.Parallel], the case cannot use [testing.T.Setenv] or
+	// [testing.T.Chdir].
+	Parallel bool
 	// WantErr is the expected error to be returned by the application, checked
-	// with errors.Is.
+	// with [errors.Is].
 	WantErr error
 	// WantErrType is the expected type of the error to be returned by the
-	// application, checked with errors.As.
+	// application, checked with [errors.As]. Only its dynamic type is used;
+	// a typed nil pointer is valid.
 	WantErrType error
 	// WantNothingPrinted indicates that no output should be printed to stdout or
 	// stderr.
@@ -41,13 +49,48 @@ type Case[App cli.App] struct {
 	// CheckFunc is an optional function to perform additional checks after the
 	// application has run.
 	CheckFunc func(*testing.T, App)
+	// CheckResult is an optional function to check captured output and the
+	// returned error. It runs after [Case.CheckFunc].
+	CheckResult func(*testing.T, Result)
 }
 
-// Run runs the provided test cases against the given command-line application.
+// Result holds the output and error from a single application run. The output
+// streams are snapshots taken after [cli.Run] returns.
+type Result struct {
+	Stdout string
+	Stderr string
+	Err    error
+}
+
+// Run runs the test cases, calling setup once for each case to create an
+// application. Cases run sequentially unless [Case.Parallel] is set. Each case
+// receives a context derived from [testing.T.Context] and canceled before its
+// cleanup.
+//
+// An error fails the case unless [Case.WantErr] or [Case.WantErrType] is set.
+// If both are set, both must match. Output capture supports concurrent writes and
+// includes output written before [cli.Run] returns. [Case.CheckFunc] and
+// [Case.CheckResult] run after the built-in checks, including when those checks
+// fail.
 func Run[App cli.App](t *testing.T, setup func(*testing.T) App, cases map[string]Case[App]) {
+	t.Helper()
+	RunContext(t.Context(), t, setup, cases)
+}
+
+// RunContext runs test cases like [Run], using a child of ctx for each case. Each
+// child context is canceled after the case's checks and before its cleanup.
+func RunContext[App cli.App](ctx context.Context, t *testing.T, setup func(*testing.T) App, cases map[string]Case[App]) {
+	t.Helper()
+
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			t.Parallel()
+			t.Helper()
+			if tc.Parallel {
+				t.Parallel()
+			}
+
+			ctx, cancel := context.WithCancel(ctx)
+			defer cancel()
 
 			app := setup(t)
 
@@ -56,73 +99,74 @@ func Run[App cli.App](t *testing.T, setup func(*testing.T) App, cases map[string
 				stdin = strings.NewReader("")
 			}
 
-			var stdout, stderr bytes.Buffer
+			var stdout, stderr buffer
 			env := &cli.Env{
 				Args:   tc.Args,
-				Getenv: getenvFunc(tc.Env),
+				Getenv: func(name string) string { return tc.Env[name] },
 				Stdin:  stdin,
 				Stdout: &stdout,
 				Stderr: &stderr,
 			}
 
-			err := cli.Run(cli.WithEnv(context.Background(), env), app)
-
-			// Don't use && because we want to trap all cases where err is
-			// nil.
-			if err == nil {
-				if tc.WantErr != nil {
-					t.Fatalf("must fail with error: %v", tc.WantErr)
-				}
-				if tc.WantErrType != nil {
-					t.Fatalf("must fail with error type %T", tc.WantErrType)
-				}
+			err := cli.Run(cli.WithEnv(ctx, env), app)
+			result := Result{
+				Stdout: stdout.String(),
+				Stderr: stderr.String(),
+				Err:    err,
 			}
 
-			if err != nil && tc.WantErrType != nil {
-				gotErr := reflect.Zero(reflect.TypeOf(tc.WantErrType)).Interface()
-				fail := func() {
-					t.Fatalf("want error type %T, got %T", tc.WantErrType, err)
-				}
-				if !errors.As(err, &gotErr) {
-					fail()
-				}
-				if gotErr != nil && reflect.TypeOf(gotErr) != reflect.TypeOf(tc.WantErrType) {
-					fail()
-				}
+			if tc.WantErr == nil && tc.WantErrType == nil && err != nil {
+				t.Errorf("unexpected error: %v", err)
 			}
-
-			if err != nil && tc.WantErr != nil && !errors.Is(err, tc.WantErr) {
-				t.Fatalf("got error: %v", err)
+			if tc.WantErr != nil && !errors.Is(err, tc.WantErr) {
+				t.Errorf("error = %v; want error matching %v", err, tc.WantErr)
+			}
+			if tc.WantErrType != nil {
+				target := reflect.New(reflect.TypeOf(tc.WantErrType)).Interface()
+				if !errors.As(err, target) {
+					t.Errorf("error = %v (%T); want error type %T", err, err, tc.WantErrType)
+				}
 			}
 
 			if tc.WantNothingPrinted {
-				if stdout.String() != "" {
-					t.Errorf("stdout must be empty, got: %q", stdout.String())
+				if result.Stdout != "" {
+					t.Errorf("stdout must be empty, got: %q", result.Stdout)
 				}
-				if stderr.String() != "" {
-					t.Errorf("stderr must be empty, got: %q", stderr.String())
+				if result.Stderr != "" {
+					t.Errorf("stderr must be empty, got: %q", result.Stderr)
 				}
 			}
 
-			if tc.WantInStdout != "" && !strings.Contains(stdout.String(), tc.WantInStdout) {
-				t.Errorf("stdout must contain %q, got: %q", tc.WantInStdout, stdout.String())
+			if tc.WantInStdout != "" && !strings.Contains(result.Stdout, tc.WantInStdout) {
+				t.Errorf("stdout must contain %q, got: %q", tc.WantInStdout, result.Stdout)
 			}
-			if tc.WantInStderr != "" && !strings.Contains(stderr.String(), tc.WantInStderr) {
-				t.Errorf("stderr must contain %q, got: %q", tc.WantInStderr, stderr.String())
+			if tc.WantInStderr != "" && !strings.Contains(result.Stderr, tc.WantInStderr) {
+				t.Errorf("stderr must contain %q, got: %q", tc.WantInStderr, result.Stderr)
 			}
 
 			if tc.CheckFunc != nil {
 				tc.CheckFunc(t, app)
 			}
+			if tc.CheckResult != nil {
+				tc.CheckResult(t, result)
+			}
 		})
 	}
 }
 
-func getenvFunc(env map[string]string) func(string) string {
-	return func(name string) string {
-		if env == nil {
-			return ""
-		}
-		return env[name]
-	}
+type buffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *buffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *buffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
