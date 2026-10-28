@@ -41,15 +41,29 @@ var (
 )
 
 // RegisterMetrics adds HTTP and Go runtime metrics to r. Call it before serving.
-// Runtime values are read when someone scrapes the registry.
+// Put r in the serving context with [metrics.Put] to enable recording, and mount
+// [metrics.Registry.Handler] to expose a scrape endpoint. Runtime values are read
+// when someone scrapes the registry.
+//
+// Request metrics cover handler time, response size, and connection activity.
+// A request completes when its handler returns or hijacks the connection;
+// separate metrics track hijacked connections until close. These measurements
+// exclude socket activation and time spent waiting at a reverse proxy.
 func RegisterMetrics(r *metrics.Registry) error {
 	if err := r.Register(requests, requestDuration, responseSize, inFlight,
 		connectionsAccepted, connectionsOpen, connectionsHijacked, hijackedOpen, hijackedDuration); err != nil {
 		return err
 	}
 	return r.RegisterCollector([]metrics.Metric{
-		goGoroutines, goGOMAXPROCS, goHeapAlloc, goHeapObjects, goHeapSys,
-		goStackInuse, goAllocTotal, goGCCycles, goGCPause,
+		goGoroutines,
+		goGOMAXPROCS,
+		goHeapAlloc,
+		goHeapObjects,
+		goHeapSys,
+		goStackInuse,
+		goAllocTotal,
+		goGCCycles,
+		goGCPause,
 	}, collectRuntime)
 }
 

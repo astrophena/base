@@ -35,7 +35,10 @@ func TestParse(t *testing.T) {
 			want: &Archive{
 				Comment: []byte{},
 				Files: []File{
-					{Name: "foo.txt", Data: []byte("content\n")},
+					{
+						Name: "foo.txt",
+						Data: []byte("content\n"),
+					},
 				},
 			},
 		},
@@ -44,8 +47,14 @@ func TestParse(t *testing.T) {
 			want: &Archive{
 				Comment: []byte{},
 				Files: []File{
-					{Name: "foo.txt", Data: []byte("content1\n")},
-					{Name: "bar.go", Data: []byte("content2\n")},
+					{
+						Name: "foo.txt",
+						Data: []byte("content1\n"),
+					},
+					{
+						Name: "bar.go",
+						Data: []byte("content2\n"),
+					},
 				},
 			},
 		},
@@ -54,8 +63,14 @@ func TestParse(t *testing.T) {
 			want: &Archive{
 				Comment: []byte("# comment\n"),
 				Files: []File{
-					{Name: "foo.txt", Data: []byte("content1\n")},
-					{Name: "bar.go", Data: []byte("content2\n")},
+					{
+						Name: "foo.txt",
+						Data: []byte("content1\n"),
+					},
+					{
+						Name: "bar.go",
+						Data: []byte("content2\n"),
+					},
 				},
 			},
 		},
@@ -64,8 +79,14 @@ func TestParse(t *testing.T) {
 			want: &Archive{
 				Comment: []byte{},
 				Files: []File{
-					{Name: "foo.txt", Data: []byte{}},
-					{Name: "bar.go", Data: []byte("content\n")},
+					{
+						Name: "foo.txt",
+						Data: []byte{},
+					},
+					{
+						Name: "bar.go",
+						Data: []byte("content\n"),
+					},
 				},
 			},
 		},
@@ -74,7 +95,10 @@ func TestParse(t *testing.T) {
 			want: &Archive{
 				Comment: []byte{},
 				Files: []File{
-					{Name: "foo.txt", Data: []byte("content\n")},
+					{
+						Name: "foo.txt",
+						Data: []byte("content\n"),
+					},
 				},
 			},
 		},
@@ -83,7 +107,10 @@ func TestParse(t *testing.T) {
 			want: &Archive{
 				Comment: []byte{},
 				Files: []File{
-					{Name: "foo.txt", Data: []byte("content\n")},
+					{
+						Name: "foo.txt",
+						Data: []byte("content\n"),
+					},
 				},
 			},
 		},
@@ -109,13 +136,18 @@ func TestFormat(t *testing.T) {
 			want: []byte{},
 		},
 		"comment only": {
-			in:   &Archive{Comment: []byte("# comment\n")},
+			in: &Archive{
+				Comment: []byte("# comment\n"),
+			},
 			want: []byte("# comment\n"),
 		},
 		"one file": {
 			in: &Archive{
 				Files: []File{
-					{Name: "foo.txt", Data: []byte("content\n")},
+					{
+						Name: "foo.txt",
+						Data: []byte("content\n"),
+					},
 				},
 			},
 			want: []byte("-- foo.txt --\ncontent\n"),
@@ -123,8 +155,14 @@ func TestFormat(t *testing.T) {
 		"two files": {
 			in: &Archive{
 				Files: []File{
-					{Name: "foo.txt", Data: []byte("content1\n")},
-					{Name: "bar.go", Data: []byte("content2\n")},
+					{
+						Name: "foo.txt",
+						Data: []byte("content1\n"),
+					},
+					{
+						Name: "bar.go",
+						Data: []byte("content2\n"),
+					},
 				},
 			},
 			want: []byte("-- foo.txt --\ncontent1\n-- bar.go --\ncontent2\n"),
@@ -133,8 +171,14 @@ func TestFormat(t *testing.T) {
 			in: &Archive{
 				Comment: []byte("# comment\n"),
 				Files: []File{
-					{Name: "foo.txt", Data: []byte("content1\n")},
-					{Name: "bar.go", Data: []byte("content2\n")},
+					{
+						Name: "foo.txt",
+						Data: []byte("content1\n"),
+					},
+					{
+						Name: "bar.go",
+						Data: []byte("content2\n"),
+					},
 				},
 			},
 			want: []byte("# comment\n-- foo.txt --\ncontent1\n-- bar.go --\ncontent2\n"),
@@ -142,8 +186,14 @@ func TestFormat(t *testing.T) {
 		"file with no content": {
 			in: &Archive{
 				Files: []File{
-					{Name: "foo.txt", Data: []byte{}},
-					{Name: "bar.go", Data: []byte("content\n")},
+					{
+						Name: "foo.txt",
+						Data: []byte{},
+					},
+					{
+						Name: "bar.go",
+						Data: []byte("content\n"),
+					},
 				},
 			},
 			want: []byte("-- foo.txt --\n-- bar.go --\ncontent\n"),
@@ -181,13 +231,18 @@ func TestExtract(t *testing.T) {
 	a := &Archive{
 		Comment: []byte("# Test archive\n"),
 		Files: []File{
-			{Name: "file1.txt", Data: []byte("Content of file1\n")},
-			{Name: "subdir/file2.txt", Data: []byte("Content of file2\n")},
+			{
+				Name: "file1.txt",
+				Data: []byte("Content of file1\n"),
+			},
+			{
+				Name: "subdir/file2.txt",
+				Data: []byte("Content of file2\n"),
+			},
 		},
 	}
 
-	err := Extract(a, tempDir)
-	if err != nil {
+	if err := Extract(a, tempDir); err != nil {
 		t.Fatalf("Extract failed: %v", err)
 	}
 
@@ -207,8 +262,14 @@ func TestFromDir(t *testing.T) {
 
 	want := &Archive{
 		Files: []File{
-			{Name: "file1.txt", Data: []byte("Content of file1\n")},
-			{Name: "file2.txt", Data: []byte("Content of file2\n")},
+			{
+				Name: "file1.txt",
+				Data: []byte("Content of file1\n"),
+			},
+			{
+				Name: "file2.txt",
+				Data: []byte("Content of file2\n"),
+			},
 		},
 	}
 
@@ -258,7 +319,14 @@ func TestExtractPathTraversal(t *testing.T) {
 	cases := []string{"../escape.txt", "/abs/escape.txt"}
 	for _, name := range cases {
 		t.Run(name, func(t *testing.T) {
-			a := &Archive{Files: []File{{Name: name, Data: []byte("x")}}}
+			a := &Archive{
+				Files: []File{
+					{
+						Name: name,
+						Data: []byte("x"),
+					},
+				},
+			}
 			if err := Extract(a, tempDir); err == nil {
 				t.Fatalf("Extract must fail for %q", name)
 			}

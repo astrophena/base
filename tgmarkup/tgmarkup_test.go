@@ -28,8 +28,13 @@ func TestEscape(t *testing.T) {
 	const plain = `a *literal* [link](https://example.com) #tag`
 	message := FromMarkdown("**" + Escape(plain) + "**")
 	testutil.AssertEqual(t, message, Message{
-		Text:     plain + "\n\n",
-		Entities: []Entity{{Type: Bold, Length: len(plain)}},
+		Text: plain + "\n\n",
+		Entities: []Entity{
+			{
+				Type:   Bold,
+				Length: len(plain),
+			},
+		},
 	})
 }
 
@@ -37,7 +42,9 @@ func TestFromMarkdownLineBreaks(t *testing.T) {
 	t.Parallel()
 
 	got := FromMarkdown("soft\nbreak  \nhard")
-	testutil.AssertEqual(t, got, Message{Text: "soft\nbreak\nhard\n\n"})
+	testutil.AssertEqual(t, got, Message{
+		Text: "soft\nbreak\nhard\n\n",
+	})
 }
 
 // Updating this test:
@@ -136,7 +143,9 @@ func TestScrubRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Body = &rr.Body{Data: []byte(`{"chat_id":"` + chatID + `","text":"hello"}`)}
+	req.Body = &rr.Body{
+		Data: []byte(`{"chat_id":"` + chatID + `","text":"hello"}`),
+	}
 
 	if err := scrubRequest(req); err != nil {
 		t.Fatal(err)

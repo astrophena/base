@@ -30,18 +30,17 @@ import (
 
 // DebugHandler serves /debug/ and lets callers add links and status values.
 //
-// [Debugger] creates it and adds built-in tools. Its methods are safe to call
-// from several goroutines. Callbacks set with [DebugHandler.KVFunc] or
-// [DebugHandler.MenuFunc] must not call methods on the same DebugHandler.
+// Create it with [Debugger]. Its methods are safe for concurrent use. Callbacks
+// set with [DebugHandler.KVFunc] or [DebugHandler.MenuFunc] must not call methods
+// on the same DebugHandler: they run under its read lock.
 type DebugHandler struct {
-	mux      *http.ServeMux                 // where this handler is registered
-	mu       sync.RWMutex                   // covers all fields below, mux is protected by it's own mutex
-	kvfuncs  []kvfunc                       // output one table row each, see KV()
-	links    []link                         // one link in header
-	menuFunc func(*http.Request) []MenuItem // function to generate the menu
+	mux      *http.ServeMux
+	mu       sync.RWMutex // protects the fields below
+	kvfuncs  []kvfunc
+	links    []link
+	menuFunc func(*http.Request) []MenuItem
 }
 
-// Utility types used for rendering templates and discovery endpoint.
 type (
 	kvfunc struct {
 		k string
@@ -53,7 +52,7 @@ type (
 	}
 )
 
-// MenuItem is an item in the /debug/ header menu.
+// MenuItem supplies HTML for a /debug/ menu entry.
 type MenuItem interface {
 	ToHTML() template.HTML
 }
@@ -61,6 +60,7 @@ type MenuItem interface {
 // HTMLItem adds raw HTML to the /debug/ menu. Use it only with trusted HTML.
 type HTMLItem string
 
+// ToHTML returns the HTML unchanged.
 func (hi HTMLItem) ToHTML() template.HTML { return template.HTML(hi) }
 
 // LinkItem adds a link to the /debug/ menu.
@@ -69,18 +69,26 @@ type LinkItem struct {
 	Target string
 }
 
+// ToHTML returns an escaped HTML link.
 func (li LinkItem) ToHTML() template.HTML {
 	return template.HTML("<a href=\"" + html.EscapeString(li.Target) + "\">" + html.EscapeString(li.Name) + "</a>")
 }
 
-// Debugger returns the /debug/ handler for mux, creating it if needed. It adds
-// pprof, force GC, and discovery routes. Protect access to these routes.
+// Debugger registers /debug/ with profiling, force-GC, and discovery routes.
+// It reuses an existing [DebugHandler] on mux. Call it while configuring routes,
+// and protect access to those routes.
 func Debugger(mux *http.ServeMux) *DebugHandler {
-	h, pat := mux.Handler(&http.Request{URL: &url.URL{Path: "/debug/"}})
+	h, pat := mux.Handler(&http.Request{
+		URL: &url.URL{
+			Path: "/debug/",
+		},
+	})
 	if d, ok := h.(*DebugHandler); ok && pat == "/debug/" {
 		return d
 	}
-	ret := &DebugHandler{mux: mux}
+	ret := &DebugHandler{
+		mux: mux,
+	}
 	mux.Handle("/debug/", ret)
 
 	hostname, err := os.Hostname()
@@ -92,9 +100,7 @@ func Debugger(mux *http.ServeMux) *DebugHandler {
 	ret.Link("/debug/pprof/goroutine?debug=1", "Goroutines (collapsed)")
 	ret.Link("/debug/pprof/goroutine?debug=2", "Goroutines (full)")
 	ret.HandleFunc("gc", "Force GC", serveGC)
-	// Register this one directly on mux, rather than using ret.URL/etc, as we
-	// don't need another line of output on the index page. The /pprof/ index
-	// already covers it.
+	// pprof's index links to this route; omit a second link in the debug menu.
 	mux.HandleFunc("/debug/pprof/profile", pprof.Profile)
 	mux.HandleFunc("/debug/discovery", ret.handleDiscovery)
 
@@ -164,7 +170,9 @@ func (s *Server) xffDebugHandler() http.Handler {
 				continue
 			}
 
-			item := xffDebugPart{Raw: raw}
+			item := xffDebugPart{
+				Raw: raw,
+			}
 			if parsed, err := netip.ParseAddr(raw); err == nil {
 				item.Valid = true
 				item.Parsed = parsed.String()
@@ -216,12 +224,18 @@ func (d *DebugHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	var kvs []components.DebugKV
 	for _, kvf := range d.kvfuncs {
-		kvs = append(kvs, components.DebugKV{K: kvf.k, V: kvf.v()})
+		kvs = append(kvs, components.DebugKV{
+			K: kvf.k,
+			V: kvf.v(),
+		})
 	}
 
 	var parsedLinks []components.DebugLink
 	for _, l := range d.links {
-		parsedLinks = append(parsedLinks, components.DebugLink{URL: l.URL, Desc: l.Desc})
+		parsedLinks = append(parsedLinks, components.DebugLink{
+			URL:  l.URL,
+			Desc: l.Desc,
+		})
 	}
 
 	data := components.DebugData{
@@ -233,8 +247,7 @@ func (d *DebugHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Stylesheet: StaticFS.HashName("static/css/main.css"),
 	}
 
-	err := components.Debug(data).Render(r.Context(), w)
-	if err != nil {
+	if err := components.Debug(data).Render(r.Context(), w); err != nil {
 		RespondError(w, r, err)
 		return
 	}
@@ -248,8 +261,7 @@ func (d *DebugHandler) Handle(slug, desc string, handler http.Handler) {
 	d.Link(href, desc)
 }
 
-// HandleFunc is like Handle, but accepts [http.HandlerFunc] instead of
-// [http.Handler].
+// HandleFunc calls [DebugHandler.Handle] with a handler function.
 func (d *DebugHandler) HandleFunc(slug, desc string, handler http.HandlerFunc) {
 	d.Handle(slug, desc, http.HandlerFunc(handler))
 }
@@ -258,9 +270,12 @@ func (d *DebugHandler) HandleFunc(slug, desc string, handler http.HandlerFunc) {
 func (d *DebugHandler) KV(k string, v any) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.kvfuncs = append(d.kvfuncs, kvfunc{k, func() any {
-		return v
-	}})
+	d.kvfuncs = append(d.kvfuncs, kvfunc{
+		k,
+		func() any {
+			return v
+		},
+	})
 }
 
 // KVFunc adds a value read each time /debug/ is served. v must not call
@@ -268,21 +283,27 @@ func (d *DebugHandler) KV(k string, v any) {
 func (d *DebugHandler) KVFunc(k string, v func() any) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.kvfuncs = append(d.kvfuncs, kvfunc{k, v})
+	d.kvfuncs = append(d.kvfuncs, kvfunc{
+		k,
+		v,
+	})
 }
 
-// Link adds a URL and description list item to /debug/.
+// Link adds a link to /debug/. Links are sorted by description.
 func (d *DebugHandler) Link(url, desc string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.links = append(d.links, link{url, desc})
+	d.links = append(d.links, link{
+		url,
+		desc,
+	})
 	slices.SortStableFunc(d.links, func(a, b link) int {
 		return cmp.Compare(a.Desc, b.Desc)
 	})
 }
 
-// MenuFunc sets the items in the /debug/ header menu. f runs on each request
-// and must not call methods on d.
+// MenuFunc sets the menu builder for /debug/ requests.
+// f must not call methods on d.
 func (d *DebugHandler) MenuFunc(f func(*http.Request) []MenuItem) {
 	d.mu.Lock()
 	defer d.mu.Unlock()

@@ -4,12 +4,15 @@
 
 package components
 
+// Layout wraps Content in an HTML document with a title and stylesheet.
+// Content must not be nil. Stylesheet is a path without a leading slash.
 type Layout struct {
 	Title      string
 	Stylesheet string
 	Content    templ.Component
 }
 
+// Component returns the complete HTML document for l.
 templ (l Layout) Component() {
 	<!DOCTYPE html>
 	<html lang="en">

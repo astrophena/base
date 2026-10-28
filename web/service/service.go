@@ -25,61 +25,97 @@ import (
 )
 
 const (
-	// DefaultPublicAddr is the default address for public requests.
+	// DefaultPublicAddr is the default -addr value.
 	DefaultPublicAddr = "localhost:3000"
-	// DefaultAdminAddr is the default address for admin requests.
+	// DefaultAdminAddr is the default -admin-addr value.
 	DefaultAdminAddr = "localhost:3001"
 )
 
-// EndpointConfig defines the configuration for a single HTTP endpoint.
+// EndpointConfig configures an endpoint's [web.Server]. Set its fields before
+// returning it from [PublicService.PublicEndpoint] or [AdminService.AdminEndpoint].
+// Each endpoint needs its own mux.
 type EndpointConfig struct {
-	CSP                   *web.CSPMux
+	// CSP selects the Content Security Policy. See web.Server.CSP.
+	CSP *web.CSPMux
+	// CrossOriginProtection configures CSRF checks.
+	// See web.Server.CrossOriginProtection.
 	CrossOriginProtection *http.CrossOriginProtection
-	Debuggable            bool
-	Middleware            []web.Middleware
-	Mux                   *http.ServeMux
-	StaticFS              fs.FS
-	TrustedProxies        []netip.Prefix
+	// Debuggable adds /debug/ tools. Admin metrics are always enabled.
+	Debuggable bool
+	// Middleware wraps all routes, including static files, debug tools, and
+	// admin metrics. The first entry is outermost.
+	Middleware []web.Middleware
+	// Mux handles application routes. It must be non-nil for public endpoints.
+	// A nil admin mux is created by Run. The admin mux reserves GET /debug/metrics.
+	Mux *http.ServeMux
+	// StaticFS supplies files from a static directory. See web.Server.StaticFS.
+	StaticFS fs.FS
+	// TrustedProxies selects which proxies can supply the logged client IP.
+	// See web.Server.TrustedProxies.
+	TrustedProxies []netip.Prefix
 }
 
-// PublicService is implemented by services that expose a public endpoint.
+// PublicService configures the public HTTP server before it starts.
+// A nil configuration disables the server; an error stops startup.
+// Authenticate public requests in the application as needed.
 type PublicService interface {
 	PublicEndpoint(ctx context.Context) (*EndpointConfig, error)
 }
 
-// AdminService is implemented by services that expose an admin/internal endpoint.
+// AdminService configures the admin HTTP server before it starts.
+// A nil configuration disables the server; an error stops startup.
+// Run adds GET /debug/metrics, even when [EndpointConfig.Debuggable] is false.
+//
+// The reverse proxy must authenticate admin requests and prevent direct access
+// to the admin listener, including its metrics and debug routes.
 type AdminService interface {
 	AdminEndpoint(ctx context.Context) (*EndpointConfig, error)
 }
 
-// MetricService registers application metrics before endpoints and workers start.
+// MetricService registers application metrics before HTTP servers and workers start.
 // The same registry is available through [metrics.Get] in their contexts.
 type MetricService interface {
 	RegisterMetrics(context.Context, *metrics.Registry) error
 }
 
-// StatefulService is implemented by services that require a persistent state directory.
-// Implementing this service registers the -state-dir flag.
+// StatefulService adds the -state-dir flag. SetStateDir receives its value,
+// which defaults to an empty string, before other startup work. The service
+// must create and check the directory itself.
 type StatefulService interface {
 	SetStateDir(dir string)
 }
 
-// IsActiveChecker allows a service to report if it is currently processing work,
-// preventing idle shutdown.
+// IsActiveChecker reports work that should delay idle shutdown. Run checks it
+// every 30 seconds when -exit-idle-time is positive. IsActive must be safe to
+// call concurrently with handlers and the worker.
+//
+// Each new request resets the idle clock, including metrics scrapes. Requests
+// already in progress need IsActive to keep the service running. Scraping a
+// socket-activated service also starts it.
 type IsActiveChecker interface {
 	IsActive() bool
 }
 
-// ShutdownHook allows a service to perform cleanup before shutdown.
+// ShutdownHook cleans up after all HTTP servers and workers stop. Shutdown
+// receives a context with a 30-second timeout that keeps the run context's
+// values but ignores its cancellation. Startup failures skip the hook.
 type ShutdownHook interface {
 	Shutdown(ctx context.Context) error
 }
 
-// Run runs the service. It orchestrates endpoints and background workers based
-// on the methods implemented by svc.
+// Run parses flags and runs svc through [cli.Main]. It panics unless svc
+// implements [PublicService], [AdminService], or [cli.App].
+// Run HTTP services behind a reverse proxy.
 //
-// It panics if svc does not implement at least one of [PublicService],
-// [AdminService], or [cli.App].
+// The -addr and -admin-addr flags select listeners, defaulting to
+// [DefaultPublicAddr] and [DefaultAdminAddr]. They accept the address forms in
+// [web.Server.Addr]. A Flags method taking a [flag.FlagSet] pointer adds service
+// flags. A positive -exit-idle-time enables idle shutdown; see [IsActiveChecker].
+//
+// Endpoint methods configure servers before any server or worker starts.
+// Then servers and the worker run concurrently. An error cancels the other
+// work; a worker returning nil leaves servers running. Run waits for them all
+// to stop before calling [ShutdownHook.Shutdown], if implemented.
 func Run(svc any) {
 	_, isPublic := svc.(PublicService)
 	_, isAdmin := svc.(AdminService)
@@ -89,19 +125,19 @@ func Run(svc any) {
 		panic("service must implement at least one of: PublicEndpoint, AdminEndpoint, or Run")
 	}
 
-	cli.Main(&adapter{svc: svc})
+	cli.Main(&adapter{
+		svc: svc,
+	})
 }
 
 type adapter struct {
 	svc any
 
-	// flags
 	addr         string
 	adminAddr    string
 	exitIdleTime time.Duration
 	stateDir     string
 
-	// internal state
 	monitorInterval time.Duration // if zero, defaults to 30s
 	lastActivity    atomic.Int64
 }
@@ -151,8 +187,10 @@ func (a *adapter) Run(ctx context.Context) error {
 	}
 
 	g, gctx := errgroup.WithContext(ctx)
-	var readyWG sync.WaitGroup
-	var publicServer, adminServer *web.Server
+	var (
+		readyWG                   sync.WaitGroup
+		publicServer, adminServer *web.Server
+	)
 
 	if s, ok := a.svc.(PublicService); ok {
 		config, err := s.PublicEndpoint(gctx)
@@ -178,7 +216,7 @@ func (a *adapter) Run(ctx context.Context) error {
 				return err
 			}
 			readyWG.Add(1)
-			// Only notify systemd if we didn't already do it for the public endpoint.
+			// Prefer the public server for systemd notifications.
 			_, hasPublic := a.svc.(PublicService)
 			adminServer = a.newServer(a.adminAddr, config, "admin", !hasPublic, readyWG.Done)
 		}
@@ -226,7 +264,12 @@ func (a *adapter) newServer(addr string, config *EndpointConfig, endpoint string
 }
 
 func mountMetrics(mux *http.ServeMux, debuggable bool, r *metrics.Registry) error {
-	_, pattern := mux.Handler(&http.Request{Method: http.MethodGet, URL: &url.URL{Path: "/debug/metrics"}})
+	_, pattern := mux.Handler(&http.Request{
+		Method: http.MethodGet,
+		URL: &url.URL{
+			Path: "/debug/metrics",
+		},
+	})
 	if pattern == "GET /debug/metrics" || pattern == "/debug/metrics" {
 		return fmt.Errorf("admin endpoint already handles /debug/metrics")
 	}

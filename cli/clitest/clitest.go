@@ -2,7 +2,6 @@
 // Use of this source code is governed by the ISC
 // license that can be found in the LICENSE.md file.
 
-// Package clitest provides utilities for testing command-line applications.
 package clitest
 
 import (
@@ -18,39 +17,33 @@ import (
 	"go.astrophena.name/base/cli"
 )
 
-// Case represents a single test case for an application implementing [cli.App].
+// Case defines the inputs and expected results for one run of a [cli.App].
 type Case[App cli.App] struct {
-	// Args are the command-line arguments to pass to the application.
+	// Args are the command-line arguments passed to the app.
 	Args []string
-	// Stdin supplies standard input. If nil, reads return [io.EOF].
+	// Stdin supplies standard input. If nil, reads return io.EOF.
 	Stdin io.Reader
-	// Env supplies values for [cli.Env.Getenv]. Unlisted variables are empty.
+	// Env supplies values for cli.Env.Getenv. Unlisted variables are empty.
 	// It does not change or inherit the process environment.
 	Env map[string]string
-	// Parallel runs the case in parallel with other parallel subtests. Setup,
-	// input, and shared fixtures must be safe for concurrent use. As with
-	// [testing.T.Parallel], the case cannot use [testing.T.Setenv] or
-	// [testing.T.Chdir].
+	// Parallel runs the case as a parallel subtest using [testing.T.Parallel].
+	// Setup, input, and shared fixtures must be safe for concurrent use.
 	Parallel bool
-	// WantErr is the expected error to be returned by the application, checked
-	// with [errors.Is].
+	// WantErr must match the returned error according to errors.Is.
 	WantErr error
-	// WantErrType is the expected type of the error to be returned by the
-	// application, checked with [errors.As]. Only its dynamic type is used;
-	// a typed nil pointer is valid.
+	// WantErrType must match the returned error according to errors.As.
+	// Only its dynamic type is used; a typed nil pointer is valid.
 	WantErrType error
-	// WantNothingPrinted indicates that no output should be printed to stdout or
-	// stderr.
+	// WantNothingPrinted requires both stdout and stderr to be empty.
 	WantNothingPrinted bool
-	// WantInStdout is the expected substring to be present in the stdout output.
+	// WantInStdout must be a substring of stdout.
 	WantInStdout string
-	// WantInStderr is the expected substring to be present in the stderr output.
+	// WantInStderr must be a substring of stderr.
 	WantInStderr string
-	// CheckFunc is an optional function to perform additional checks after the
-	// application has run.
+	// CheckFunc checks the app after it runs. Nil skips the check.
 	CheckFunc func(*testing.T, App)
-	// CheckResult is an optional function to check captured output and the
-	// returned error. It runs after [Case.CheckFunc].
+	// CheckResult checks the captured output and returned error after CheckFunc.
+	// Nil skips the check.
 	CheckResult func(*testing.T, Result)
 }
 
@@ -62,16 +55,14 @@ type Result struct {
 	Err    error
 }
 
-// Run runs the test cases, calling setup once for each case to create an
-// application. Cases run sequentially unless [Case.Parallel] is set. Each case
-// receives a context derived from [testing.T.Context] and canceled before its
-// cleanup.
+// Run calls setup to create a fresh app for each case, then runs it through
+// [cli.Run] and checks the result. Cases run sequentially unless [Case.Parallel]
+// is set. Each case gets a child of [testing.T.Context], canceled before cleanup.
 //
-// An error fails the case unless [Case.WantErr] or [Case.WantErrType] is set.
-// If both are set, both must match. Output capture supports concurrent writes and
-// includes output written before [cli.Run] returns. [Case.CheckFunc] and
-// [Case.CheckResult] run after the built-in checks, including when those checks
-// fail.
+// An error fails the case unless it matches [Case.WantErr] or [Case.WantErrType].
+// If both are set, both must match. Capture supports concurrent writes and ends
+// when cli.Run returns. [Case.CheckFunc] and [Case.CheckResult] run after the
+// built-in checks, even when those checks fail.
 func Run[App cli.App](t *testing.T, setup func(*testing.T) App, cases map[string]Case[App]) {
 	t.Helper()
 	RunContext(t.Context(), t, setup, cases)

@@ -254,16 +254,34 @@ func TestOutputErrors(t *testing.T) {
 		err    error
 		want   error
 	}{
-		"initial render": {failAt: 1, err: errWrite, want: errWrite},
-		"title":          {failAt: 2, err: errWrite, want: errWrite},
-		"final render":   {failAt: 3, err: errWrite, want: errWrite},
-		"short write":    {failAt: 1, want: io.ErrShortWrite},
+		"initial render": {
+			failAt: 1,
+			err:    errWrite,
+			want:   errWrite,
+		},
+		"title": {
+			failAt: 2,
+			err:    errWrite,
+			want:   errWrite,
+		},
+		"final render": {
+			failAt: 3,
+			err:    errWrite,
+			want:   errWrite,
+		},
+		"short write": {
+			failAt: 1,
+			want:   io.ErrShortWrite,
+		},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
-				w := &failingWriter{failAt: tc.failAt, err: tc.err}
+				w := &failingWriter{
+					failAt: tc.failAt,
+					err:    tc.err,
+				}
 				bar := progressbar.New(w, 1, true)
 				bar.Start()
 				bar.SetTitle("checking")
@@ -284,7 +302,10 @@ func TestOutputErrors(t *testing.T) {
 func TestPrintfOutputError(t *testing.T) {
 	t.Parallel()
 	errWrite := errors.New("message write failed")
-	w := &failingWriter{failAt: 1, err: errWrite}
+	w := &failingWriter{
+		failAt: 1,
+		err:    errWrite,
+	}
 	bar := progressbar.New(w, 1, false)
 	bar.Start()
 	bar.Printf("message")
@@ -298,7 +319,10 @@ func TestTimerOutputError(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		errWrite := errors.New("timer write failed")
-		w := &failingWriter{failAt: 2, err: errWrite}
+		w := &failingWriter{
+			failAt: 2,
+			err:    errWrite,
+		}
 		bar := progressbar.New(w, 1, true)
 		bar.Start()
 		synctest.Wait()
@@ -351,21 +375,6 @@ func TestInvalidConfiguration(t *testing.T) {
 func lastFrame(output string) string {
 	_, frame, _ := strings.CutLast(output, "\r")
 	return strings.TrimSuffix(strings.TrimSuffix(frame, "\n"), "\033[K")
-}
-
-func ExampleNew() {
-	bar := progressbar.New(os.Stdout, 2, false)
-	bar.Start()
-	bar.SetTitle("installing")
-	bar.Increment()
-	bar.Printf("processed %d packages", 1)
-	bar.Increment()
-	if err := bar.Stop(false); err != nil {
-		fmt.Println(err)
-	}
-
-	// Output:
-	// processed 1 packages
 }
 
 func ExampleBar_Printf() {

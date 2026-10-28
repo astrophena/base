@@ -60,9 +60,11 @@ func TestLazy(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		var l Lazy[int]
-		var count int
-		var mu sync.Mutex
+		var (
+			l     Lazy[int]
+			count int
+			mu    sync.Mutex
+		)
 
 		f := func() int {
 			mu.Lock()
@@ -138,8 +140,10 @@ func TestLimitedWaitGroup(t *testing.T) {
 	t.Run("limits concurrency", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			lwg := NewLimitedWaitGroup(concurrency)
-			var running atomic.Int32
-			var maxConcurrent atomic.Int32
+			var (
+				running       atomic.Int32
+				maxConcurrent atomic.Int32
+			)
 
 			for range 20 {
 				lwg.Add(1)

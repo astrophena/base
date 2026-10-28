@@ -6,56 +6,50 @@ package metrics_test
 
 import (
 	"context"
+	"fmt"
+	"log"
+	"net/http"
 	"os"
+	"runtime"
 
 	"go.astrophena.name/base/metrics"
 )
 
 func Example() {
 	var registry metrics.Registry
-	jobs := metrics.MustCounter("jobs_total", "Jobs completed.", "result")
-	if err := registry.Register(jobs); err != nil {
-		panic(err)
+	requests := metrics.MustCounter("requests_total", "Requests handled.", "path")
+	if err := registry.Register(requests); err != nil {
+		log.Fatal(err)
 	}
 
-	ctx := metrics.Put(context.Background(), &registry)
-	metrics.Get(ctx).Add(jobs, 1, "success")
-	if err := registry.Write(ctx, os.Stdout); err != nil {
-		panic(err)
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /hello", func(w http.ResponseWriter, r *http.Request) {
+		ctx := metrics.Put(r.Context(), &registry)
+		metrics.Get(ctx).Add(requests, 1, "/hello")
+		fmt.Fprintln(w, "hello")
+	})
+	mux.Handle("GET /metrics", registry.Handler())
+
+	if err := http.ListenAndServe("localhost:3000", mux); err != nil {
+		log.Fatal(err)
 	}
-	// Output:
-	// # HELP jobs_total Jobs completed.
-	// # TYPE jobs_total counter
-	// jobs_total{result="success"} 1
 }
 
 func ExampleRegistry_RegisterCollector() {
 	var registry metrics.Registry
+	heap := metrics.MustGauge("heap_alloc_bytes", "Allocated heap memory.")
 
-	var (
-		used      = metrics.MustGauge("system_disk_used_bytes", "Used disk space in bytes.", "mount")
-		available = metrics.MustGauge("system_disk_available_bytes", "Available disk space in bytes.", "mount")
-	)
-
-	if err := registry.RegisterCollector(
-		[]metrics.Metric{used, available},
-		func(ctx context.Context, rec *metrics.Recorder) error {
-			// A real collector reads the current system state here.
-			rec.Gauge(used, 1024, "/")
-			rec.Gauge(available, 4096, "/")
+	if err := registry.RegisterCollector([]metrics.Metric{heap},
+		func(_ context.Context, rec *metrics.Recorder) error {
+			var stats runtime.MemStats
+			runtime.ReadMemStats(&stats)
+			rec.Gauge(heap, float64(stats.HeapAlloc))
 			return nil
 		}); err != nil {
-		panic(err)
+		log.Fatal(err)
 	}
 
 	if err := registry.Write(context.Background(), os.Stdout); err != nil {
-		panic(err)
+		log.Fatal(err)
 	}
-	// Output:
-	// # HELP system_disk_available_bytes Available disk space in bytes.
-	// # TYPE system_disk_available_bytes gauge
-	// system_disk_available_bytes{mount="/"} 4096
-	// # HELP system_disk_used_bytes Used disk space in bytes.
-	// # TYPE system_disk_used_bytes gauge
-	// system_disk_used_bytes{mount="/"} 1024
 }

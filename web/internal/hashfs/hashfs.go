@@ -1,4 +1,4 @@
-// Package hashfs implements a [fs.FS] that appends SHA256 hashes to filenames to allow for aggressive HTTP caching.
+// Package hashfs serves static files with content hashes in their URLs.
 package hashfs
 
 import (
@@ -19,9 +19,9 @@ import (
 // Ensure file system implements interface.
 var _ fs.FS = (*FS)(nil)
 
-// FS represents an [fs.FS] file system that can optionally use content addressable
-// hashes in the filename. This allows the caller to aggressively cache the
-// data since the filename will change if the data changes.
+// FS opens files by their original or content-hashed names. Create one with
+// [NewFS]. Its methods may be called concurrently if the underlying filesystem
+// supports concurrent calls. An FS must not be copied after first use.
 type FS struct {
 	fsys fs.FS
 
@@ -30,7 +30,7 @@ type FS struct {
 	r  map[string][2]string // reverse lookup (hash path to path)
 }
 
-// NewFS returns a new [FS].
+// NewFS wraps fsys with cached SHA-256 filename lookups.
 func NewFS(fsys fs.FS) *FS {
 	return &FS{
 		fsys: fsys,
@@ -39,8 +39,9 @@ func NewFS(fsys fs.FS) *FS {
 	}
 }
 
-// Open returns a reference to the named file.
-// If name is a hash name then the underlying file is used.
+// Open opens name from the underlying filesystem. A recognized hashed name
+// opens the original file only when its hash matches the cached content hash.
+// The caller must close the returned file.
 func (fsys *FS) Open(name string) (fs.File, error) {
 	f, _, err := fsys.open(name)
 	return f, err
@@ -58,8 +59,9 @@ func (fsys *FS) open(name string) (_ fs.File, hash string, err error) {
 	return f, hash, err
 }
 
-// HashName returns the hash name for a path, if exists.
-// Otherwise returns the original path.
+// HashName reads name and returns its name with a SHA-256 digest inserted.
+// Successful results are cached for the lifetime of the FS. If the file cannot
+// be read, HashName returns name unchanged.
 func (fsys *FS) HashName(name string) string {
 	// Lookup cached formatted name, if exists.
 	fsys.mu.RLock()
@@ -89,10 +91,10 @@ func (fsys *FS) HashName(name string) string {
 	return hashname
 }
 
-// FormatName returns a hash name that inserts hash before the filename's
-// extension. If no extension exists on filename then the hash is appended.
-// Returns blank string the original filename if hash is blank. Returns a blank
-// string if the filename is blank.
+// FormatName inserts "-" followed by hash before the first dot in the base
+// filename, preserving compound extensions: "main.min.css" becomes
+// "main-<hash>.min.css". Without a dot, the hash is appended to the name.
+// An empty filename returns ""; an empty hash returns filename unchanged.
 func FormatName(filename, hash string) string {
 	if filename == "" {
 		return ""
@@ -107,7 +109,8 @@ func FormatName(filename, hash string) string {
 	return path.Join(dir, fmt.Sprintf("%s-%s", base, hash))
 }
 
-// ParseName splits formatted hash filename into its base & hash components.
+// ParseName returns the original filename and hash from a cached HashName
+// result, falling back to [ParseName] for names not in the cache.
 func (fsys *FS) ParseName(filename string) (base, hash string) {
 	fsys.mu.RLock()
 	defer fsys.mu.RUnlock()
@@ -119,7 +122,9 @@ func (fsys *FS) ParseName(filename string) (base, hash string) {
 	return ParseName(filename)
 }
 
-// ParseName splits formatted hash filename into its base & hash components.
+// ParseName splits a filename made by [FormatName] with a 64-character lowercase
+// hex digest. If it contains no matching hash, it returns filename and an empty
+// hash. It does not read a file or verify its contents.
 func ParseName(filename string) (base, hash string) {
 	if filename == "" {
 		return "", ""
@@ -144,19 +149,21 @@ func ParseName(filename string) (base, hash string) {
 
 var hashSuffixRegex = regexp.MustCompile(`-[0-9a-f]{64}`)
 
-// FileServer returns an [http.Handler] for serving FS files. It provides a
-// simplified implementation of [http.FileServer] which is used to aggressively
-// cache files on the client since the file hash is in the filename.
+// FileServer serves fsys over HTTP. Hashed paths get a one-year public
+// Cache-Control header and a hash ETag. Directory requests return HTTP 403;
+// index files are not selected automatically.
 //
-// Because FileServer is focused on small known path files, several features
-// of [http.FileServer] have been removed including canonicalizing directories,
-// defaulting index.html pages, precondition checks, & content range headers.
+// Files that implement [io.ReadSeeker] use [http.ServeContent] for conditional
+// requests and ranges. Other files are streamed with Content-Length and HEAD
+// support.
 func FileServer(fsys fs.FS) http.Handler {
 	hfsys, ok := fsys.(*FS)
 	if !ok {
 		hfsys = NewFS(fsys)
 	}
-	return &fsHandler{fsys: hfsys}
+	return &fsHandler{
+		fsys: hfsys,
+	}
 }
 
 type fsHandler struct {

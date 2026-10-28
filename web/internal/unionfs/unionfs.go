@@ -2,7 +2,7 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-// Package unionfs allows multiple file systems to be read as a union.
+// Package unionfs reads several file systems as one.
 package unionfs
 
 import (
@@ -11,13 +11,14 @@ import (
 
 var _ fs.ReadDirFS = FS{}
 
-// A FS is an FS presenting the union of the file systems in the slice. If
-// multiple file systems provide a particular file, Open uses the FS listed
-// earlier in the slice.
+// FS reads filesystems in slice order, returning the first successful open.
+// It must contain at least one filesystem. Directory reads merge entries,
+// keeping the first occurrence of each name. Do not modify the slice while
+// it is in use.
 type FS []fs.FS
 
-// Sub returns an FS corresponding to the merged subtree rooted at a set of
-// fsys's dirs.
+// Sub combines the subtrees at dirs in fsys, in the given order. All paths
+// must exist. It returns the first error from [fs.Stat] or [fs.Sub].
 func Sub(fsys fs.FS, dirs ...string) (FS, error) {
 	var subs FS
 	for _, dir := range dirs {
@@ -33,6 +34,9 @@ func Sub(fsys fs.FS, dirs ...string) (FS, error) {
 	return subs, nil
 }
 
+// Open returns the first file successfully opened as name. Errors from earlier
+// filesystems do not prevent later attempts. If all fail, Open returns the
+// first error. The caller must close the returned file.
 func (fsys FS) Open(name string) (fs.File, error) {
 	var errOut error
 	for _, sub := range fsys {
@@ -47,9 +51,15 @@ func (fsys FS) Open(name string) (fs.File, error) {
 	return nil, errOut
 }
 
+// ReadDir merges directory entries named name. Entries retain each filesystem's
+// order and filesystem precedence; the merged list is not globally sorted.
+// If any entries are found, read errors are suppressed. Otherwise it returns
+// the last read error, if any.
 func (fsys FS) ReadDir(name string) ([]fs.DirEntry, error) {
-	var all []fs.DirEntry
-	var seen map[string]bool // seen[name] is true if name is listed in all; lazily initialized
+	var (
+		all  []fs.DirEntry
+		seen map[string]bool
+	) // seen[name] is true if name is listed in all; lazily initialized
 	var errOut error
 	for _, sub := range fsys {
 		list, err := fs.ReadDir(sub, name)

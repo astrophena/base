@@ -37,8 +37,7 @@ func TestServerSocketActivation(t *testing.T) {
 
 	// Move the file descriptor to the correct position (3).
 	if fd != 3 {
-		err := syscall.Dup2(int(fd), 3)
-		if err != nil {
+		if err := syscall.Dup2(int(fd), 3); err != nil {
 			lf.Close()
 			l.Close()
 			t.Fatalf("dup2: %v", err)

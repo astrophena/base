@@ -2,7 +2,6 @@
 // Use of this source code is governed by the ISC
 // license that can be found in the LICENSE.md file.
 
-// Package testutil provides helpers for common testing scenarios.
 package testutil
 
 import (
@@ -20,9 +19,8 @@ import (
 	"go.astrophena.name/base/txtar"
 )
 
-// AssertEqual fails the test if got is not deeply equal to want. Failures are
-// reported as a line-oriented diff so that large strings and values remain
-// readable.
+// AssertEqual fails the test if got and want differ according to
+// [reflect.DeepEqual]. Failures include a line-by-line diff.
 func AssertEqual(t *testing.T, got, want any) {
 	t.Helper()
 	if !reflect.DeepEqual(got, want) {
@@ -63,8 +61,9 @@ func globFiles(pattern string) ([]string, error) {
 	return matches, nil
 }
 
-// Run runs a subtest for each file that matches the provided glob pattern.
-// The subtest name is the file's path relative to its directory.
+// Run calls f in a subtest for each file matching glob. Subtest names are
+// basenames without extensions. Matches run sequentially in lexical order.
+// A malformed pattern or no matches fails the test.
 func Run(t *testing.T, glob string, f func(t *testing.T, match string)) {
 	t.Helper()
 	matches, err := globFiles(glob)
@@ -80,12 +79,12 @@ func Run(t *testing.T, glob string, f func(t *testing.T, match string)) {
 	}
 }
 
-// RunGolden runs a test for each file matching a glob pattern and compares
-// the result of a function f with the contents of a corresponding ".golden"
-// file.
+// RunGolden compares f's output for each file matching glob with a .golden
+// file. The golden filename replaces the fixture's extension with ".golden".
+// A missing golden file fails the test. See [Run] for matching and subtest names.
 //
-// If update is true, the golden file is updated with the new result instead
-// of being compared.
+// If update is true, the golden file is created or overwritten instead of
+// compared.
 func RunGolden(t *testing.T, glob string, f func(t *testing.T, match string) []byte, update bool) {
 	t.Helper()
 	Run(t, glob, func(t *testing.T, match string) {
@@ -110,8 +109,9 @@ func RunGolden(t *testing.T, glob string, f func(t *testing.T, match string) []b
 	})
 }
 
-// MockHTTPClient returns an [http.Client] that directs all requests to the
-// provided [http.Handler].
+// MockHTTPClient returns a client that calls h directly, without a network
+// connection. Calls can run concurrently; h must be safe for that use.
+// Responses are buffered until h returns.
 func MockHTTPClient(h http.Handler) *http.Client {
 	return &http.Client{
 		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
@@ -128,8 +128,7 @@ func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
 	return f(r)
 }
 
-// UnmarshalJSON parses a JSON byte slice into a value of type V, failing
-// the test if an error occurs.
+// UnmarshalJSON decodes b into V and fails the test on a decoding error.
 func UnmarshalJSON[V any](t *testing.T, b []byte) V {
 	t.Helper()
 	var v V
@@ -139,7 +138,8 @@ func UnmarshalJSON[V any](t *testing.T, b []byte) V {
 	return v
 }
 
-// BuildTxtar creates a txtar-formatted byte slice from the contents of a directory.
+// BuildTxtar returns the files in dir as a text archive, failing the test on
+// error. See [txtar.FromDir] for directory handling.
 func BuildTxtar(t *testing.T, dir string) []byte {
 	t.Helper()
 	ar, err := txtar.FromDir(dir)
@@ -149,7 +149,7 @@ func BuildTxtar(t *testing.T, dir string) []byte {
 	return txtar.Format(ar)
 }
 
-// ExtractTxtar extracts a txtar archive to a specified directory.
+// ExtractTxtar calls [txtar.Extract] with ar and dir, failing the test on error.
 func ExtractTxtar(t *testing.T, ar *txtar.Archive, dir string) {
 	t.Helper()
 	if err := txtar.Extract(ar, dir); err != nil {

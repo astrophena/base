@@ -2,7 +2,6 @@
 // Use of this source code is governed by the ISC
 // license that can be found in the LICENSE.md file.
 
-// Package tgbot sends Markdown messages through the Telegram Bot API.
 package tgbot
 
 import (
@@ -26,16 +25,23 @@ const (
 	mediaGroupLimit = 10
 )
 
-// Config identifies a bot and its request settings. Attempts defaults to one.
+// Config identifies a bot and configures its HTTP requests and retries.
 type Config struct {
-	Token      string
+	// Token is the bot token required by Send.
+	Token string
+	// HTTPClient sends API requests. Nil uses request.DefaultClient.
 	HTTPClient *http.Client
-	Attempts   int
-	UserAgent  string
-	Logger     *slog.Logger
+	// Attempts limits the number of attempts per API call. Values below one
+	// use one. Retries require a positive retry_after from Telegram.
+	Attempts int
+	// UserAgent sets the outgoing User-Agent header when nonempty.
+	UserAgent string
+	// Logger receives retry notices. Nil disables those notices.
+	Logger *slog.Logger
 }
 
-// Client sends messages using one bot token.
+// Client sends messages using one bot token. Create it with [New]. Send calls
+// may run concurrently, but messages from separate calls may be interleaved.
 type Client struct {
 	token string
 	httpc *http.Client
@@ -46,7 +52,7 @@ type Client struct {
 	sleep func(context.Context, time.Duration) bool
 }
 
-// New returns a client for cfg.Token.
+// New returns a client configured by cfg.
 func New(cfg Config) *Client {
 	httpc := cfg.HTTPClient
 	if httpc == nil {
@@ -80,20 +86,30 @@ type Media struct {
 	URL  string
 }
 
-// Message is an outgoing Markdown message. ChatID is a numeric ID or channel
-// name. Keyboard goes on the final text message or single media item; media
-// groups cannot have keyboards.
+// Message is a message to send through the Bot API.
 type Message struct {
-	ChatID             string
-	ThreadID           int64
-	Text               string
-	Media              []Media
+	// ChatID is a numeric chat ID or channel name.
+	ChatID string
+	// ThreadID selects a message thread. Zero leaves it unset.
+	ThreadID int64
+	// Text is Markdown parsed by [tgmarkup.FromMarkdown].
+	// Escape inserted plain text with [tgmarkup.Escape].
+	Text  string
+	Media []Media
+	// Keyboard goes on the final text message or single media item.
+	// Media groups cannot have keyboards.
 	Keyboard           [][]Button
 	DisableLinkPreview bool
 }
 
-// Send sends msg and returns the IDs sent, including IDs sent before an error.
-// A message with no text or media sends nothing.
+// Send sends msg and returns the message IDs, including IDs sent before an
+// error. A bot token and ChatID are required. With no text or media, it sends
+// nothing.
+//
+// Text is split at 4096 UTF-16 units.
+// With media, the first text part becomes the caption, limited to 1024 units;
+// the rest is sent after the media. Media is sent in batches of at most ten.
+// Requests and retry delays stop when ctx is canceled.
 func (c *Client) Send(ctx context.Context, msg Message) ([]int, error) {
 	if c.token == "" {
 		return nil, errors.New("missing Telegram bot token")
@@ -331,8 +347,10 @@ func call[T any](ctx context.Context, c *Client, method string, body any) (T, er
 }
 
 func callOnce[T any](ctx context.Context, c *Client, method string, body any) (T, error) {
-	var zero T
-	var headers map[string]string
+	var (
+		zero    T
+		headers map[string]string
+	)
 	if c.agent != "" {
 		headers = map[string]string{"User-Agent": c.agent}
 	}

@@ -20,7 +20,9 @@ func TestLogger(t *testing.T) {
 	l := New(level)
 
 	var buf bytes.Buffer
-	h := slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: l.Level})
+	h := slog.NewJSONHandler(&buf, &slog.HandlerOptions{
+		Level: l.Level,
+	})
 	l.Attach(h)
 
 	ctx := context.Background()
@@ -71,8 +73,12 @@ func TestLogger(t *testing.T) {
 	t.Run("attach and detach", func(t *testing.T) {
 		var buf1, buf2 bytes.Buffer
 
-		h1 := slog.NewJSONHandler(&buf1, &slog.HandlerOptions{Level: slog.LevelDebug})
-		h2 := slog.NewTextHandler(&buf2, &slog.HandlerOptions{Level: slog.LevelInfo})
+		h1 := slog.NewJSONHandler(&buf1, &slog.HandlerOptions{
+			Level: slog.LevelDebug,
+		})
+		h2 := slog.NewTextHandler(&buf2, &slog.HandlerOptions{
+			Level: slog.LevelInfo,
+		})
 
 		logger := New(nil)
 		logger.Attach(h1)

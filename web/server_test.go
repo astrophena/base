@@ -78,7 +78,9 @@ func TestServerListenAndServe(t *testing.T) {
 	var logBuf bytes.Buffer
 	level := new(slog.LevelVar)
 	level.Set(slog.LevelInfo)
-	h := slog.NewJSONHandler(&logBuf, &slog.HandlerOptions{Level: level})
+	h := slog.NewJSONHandler(&logBuf, &slog.HandlerOptions{
+		Level: level,
+	})
 	l := &logger.Logger{
 		Logger: slog.New(h),
 		Level:  level,
@@ -110,8 +112,14 @@ func TestServerListenAndServe(t *testing.T) {
 		url        string
 		wantStatus int
 	}{
-		{url: "/static/css/main.css", wantStatus: http.StatusOK},
-		{url: "/" + s.StaticHashName("static/css/main.css"), wantStatus: http.StatusOK},
+		{
+			url:        "/static/css/main.css",
+			wantStatus: http.StatusOK,
+		},
+		{
+			url:        "/" + s.StaticHashName("static/css/main.css"),
+			wantStatus: http.StatusOK,
+		},
 	}
 
 	for _, u := range urls {
@@ -123,7 +131,7 @@ func TestServerListenAndServe(t *testing.T) {
 			t.Fatalf("GET %s: want status code %d, got %d", u.url, u.wantStatus, req.StatusCode)
 		}
 		testutil.AssertEqual(t, req.Header.Get("X-Content-Type-Options"), "nosniff")
-		testutil.AssertEqual(t, req.Header.Get("Referer-Policy"), "same-origin")
+		testutil.AssertEqual(t, req.Header.Get("Referrer-Policy"), "same-origin")
 		testutil.AssertEqual(t, req.Header.Get("Content-Security-Policy"), defaultCSP.String())
 	}
 
@@ -191,7 +199,9 @@ func TestServerCSP(t *testing.T) {
 	testutil.AssertEqual(t, defaultCSP.String(), wPage.Header().Get("Content-Security-Policy"))
 
 	// Test server without a CSP mux, which should also use the default policy.
-	s2 := &Server{Mux: newMux()}
+	s2 := &Server{
+		Mux: newMux(),
+	}
 	reqPage2 := httptest.NewRequest(http.MethodGet, "/page", nil)
 	wPage2 := httptest.NewRecorder()
 	s2.ServeHTTP(wPage2, reqPage2)

@@ -64,14 +64,23 @@ func diffOperations(want, got []string) []diffOp {
 	for i, j := 0, 0; i < len(want) || j < len(got); {
 		switch {
 		case i < len(want) && j < len(got) && want[i] == got[j]:
-			ops = append(ops, diffOp{prefix: ' ', line: want[i]})
+			ops = append(ops, diffOp{
+				prefix: ' ',
+				line:   want[i],
+			})
 			i++
 			j++
 		case j < len(got) && (i == len(want) || lcs[i*width+j+1] > lcs[(i+1)*width+j]):
-			ops = append(ops, diffOp{prefix: '+', line: got[j]})
+			ops = append(ops, diffOp{
+				prefix: '+',
+				line:   got[j],
+			})
 			j++
 		default:
-			ops = append(ops, diffOp{prefix: '-', line: want[i]})
+			ops = append(ops, diffOp{
+				prefix: '-',
+				line:   want[i],
+			})
 			i++
 		}
 	}
@@ -81,10 +90,16 @@ func diffOperations(want, got []string) []diffOp {
 func fullDiffOperations(want, got []string) []diffOp {
 	ops := make([]diffOp, 0, len(want)+len(got))
 	for _, line := range want {
-		ops = append(ops, diffOp{prefix: '-', line: line})
+		ops = append(ops, diffOp{
+			prefix: '-',
+			line:   line,
+		})
 	}
 	for _, line := range got {
-		ops = append(ops, diffOp{prefix: '+', line: line})
+		ops = append(ops, diffOp{
+			prefix: '+',
+			line:   line,
+		})
 	}
 	return ops
 }

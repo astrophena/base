@@ -2,11 +2,6 @@
 // Use of this source code is governed by the ISC
 // license that can be found in the LICENSE.md file.
 
-// Package request sends HTTP requests and decodes JSON responses. Use [Bytes]
-// for raw responses or [IgnoreResponse] when the response needs no decoding.
-// Make reads JSON and raw byte responses into memory. Set
-// Params.MaxResponseBytes when the expected size is known. Use net/http for
-// large downloads. Unexpected-status bodies are kept up to 64 KiB.
 package request
 
 import (
@@ -91,18 +86,14 @@ func (e *StatusError) Error() string {
 	return fmt.Sprintf("want %d, got %d: %s", e.WantedStatusCode, e.StatusCode, e.Body)
 }
 
-// Make sends a request and returns its response. It uses ctx for cancellation.
+// Make sends an HTTP request and returns its response.
+// Response may be [Bytes] for raw data, [IgnoreResponse] to discard the
+// body, or another type to decode from JSON, regardless of Content-Type.
+// Make closes the response body.
 //
-// Response controls how the body is used:
-//
-//   - [IgnoreResponse] skips decoding.
-//   - [Bytes] returns the raw body.
-//   - Any other type is decoded from JSON, regardless of Content-Type.
-//
-// If the status differs from Params.WantStatusCode (200 by default), Make
-// returns a wrapped [StatusError] with up to 64 KiB of its body. If a successful
-// response exceeds Params.MaxResponseBytes, Make returns [ErrResponseTooLarge].
-// Use the result only when err is nil.
+// An unexpected status returns an error wrapping [StatusError].
+// If a successful response exceeds [Params.MaxResponseBytes],
+// Make returns [ErrResponseTooLarge].
 func Make[Response any](ctx context.Context, p Params) (Response, error) {
 	var resp Response
 	if p.MaxResponseBytes < 0 {
@@ -268,5 +259,8 @@ func (se *scrubbedError) Error() string {
 func (se *scrubbedError) Unwrap() error { return se.err }
 
 func scrubErr(err error, scrubber *strings.Replacer) error {
-	return &scrubbedError{err: err, scrubber: scrubber}
+	return &scrubbedError{
+		err:      err,
+		scrubber: scrubber,
+	}
 }

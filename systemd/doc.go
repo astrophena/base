@@ -2,8 +2,5 @@
 // Use of this source code is governed by the ISC
 // license that can be found in the LICENSE.md file.
 
-/*
-Package systemd provides a simple interface to systemd's features, such as
-the sd-notify protocol and socket activation.
-*/
+// Package systemd handles service notifications, watchdogs, and socket activation.
 package systemd

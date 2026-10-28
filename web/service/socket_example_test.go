@@ -2,7 +2,7 @@
 // Use of this source code is governed by the ISC
 // license that can be found in the LICENSE.md file.
 
-package metrics_test
+package service_test
 
 import (
 	"context"
@@ -12,9 +12,9 @@ import (
 	"go.astrophena.name/base/web/service"
 )
 
-// Example_socketActivatedService shows a service that starts when a request
-// reaches its systemd socket. service.Run creates the registry, puts it in the
-// request context, and mounts GET /debug/metrics on the admin endpoint.
+// Socket activation starts the service when a request reaches its listener.
+// Run creates the registry, puts it in the request context, and mounts
+// GET /debug/metrics on the admin endpoint.
 //
 // The example.service unit starts the binary with:
 //

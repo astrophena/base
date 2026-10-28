@@ -6,6 +6,9 @@ package components
 
 import "net/http"
 
+// ErrorPage renders an HTTP error as an HTML fragment. When IsTrusted is true,
+// Error must be non-nil; its message and Stacktrace are included. Set Method
+// for status 405.
 type ErrorPage struct {
 	StatusCode int
 	StatusText string
@@ -15,6 +18,7 @@ type ErrorPage struct {
 	Stacktrace string // set if IsTrusted is true
 }
 
+// Component returns the status page content for e.
 templ (e ErrorPage) Component() {
 	<h1>{ e.StatusCode } { e.StatusText }</h1>
 	switch e.StatusCode {

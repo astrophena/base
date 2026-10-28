@@ -194,7 +194,10 @@ func TestStreamer_SendJSON(t *testing.T) {
 		Message string `json:"message"`
 	}
 
-	data := payload{ID: 42, Message: "test"}
+	data := payload{
+		ID:      42,
+		Message: "test",
+	}
 	expectedJSON, _ := json.Marshal(data)
 
 	res, err := http.Get(server.URL)

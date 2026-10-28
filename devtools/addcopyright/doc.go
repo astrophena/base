@@ -3,18 +3,33 @@
 // license that can be found in the LICENSE.md file.
 
 /*
-Addcopyright adds missing copyright headers to Git-listed files with configured
-extensions.
+Addcopyright adds missing copyright headers to repository files.
 
-Run it from a repository root. Use -check to report missing headers without
-writing files, or -dry to show the headers it would add.
+Run from the repository root:
 
-Configure it in .devtools/config.txtar:
+	$ go tool addcopyright
+	$ go tool addcopyright -check
+	$ go tool addcopyright -dry
 
-  - copyright/template.{ext} is a header template. Use %d for the file's
-    modification year.
-  - copyright/header.{ext} identifies an existing header by its prefix.
-  - copyright/exclusions.json lists glob patterns or path suffixes to skip.
+Configure supported extensions in .devtools/config.txtar. For Go files, a
+minimal configuration is:
+
+	-- copyright/template.go --
+	// Copyright %d Example Authors.
+
+	-- copyright/header.go --
+	// Copyright
+	-- copyright/exclusions.json --
+	["vendor/*", "generated.go"]
+
+The template is prepended when a file does not start with its configured header.
+%d is replaced with the file's modification year. Both a template and a header
+prefix are required for an extension. Exclusions match glob patterns or path
+suffixes.
+
+The command processes tracked files and untracked files that are not ignored.
+-check reports missing headers and fails if any are missing.
+-dry prints the proposed headers without writing files.
 */
 package main
 

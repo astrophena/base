@@ -2,8 +2,7 @@
 // Use of this source code is governed by the ISC
 // license that can be found in the LICENSE.md file.
 
-// Package cdc splits deployd artifacts into reusable chunks and describes them
-// in signed manifests and sidecar indexes.
+// Package cdc splits deployd artifacts into content-defined chunks.
 package cdc
 
 import (
@@ -85,7 +84,8 @@ type File struct {
 	Chunks []Chunk
 }
 
-// Split reads r and returns its chunk sizes and SHA-256 digests.
+// Split reads r to EOF and returns the file and chunk sizes and SHA-256 hashes.
+// It checks ctx between chunks; cancellation cannot interrupt a blocked Read.
 func Split(ctx context.Context, r io.Reader) (File, error) {
 	hash := sha256.New()
 	c := chunker.New(
@@ -150,7 +150,8 @@ type IndexChunk struct {
 	SHA256 string `json:"sha256"`
 }
 
-// NewIndex builds a sidecar index from manifest chunk metadata.
+// NewIndex builds a sidecar index for path from file's chunks.
+// Use [Index.Validate] to check the result.
 func NewIndex(path string, file File) Index {
 	index := Index{
 		Version:       Version,
@@ -176,7 +177,9 @@ func NewIndex(path string, file File) Index {
 	return index
 }
 
-// Validate checks the index format and its contiguous byte ranges for fileName.
+// Validate checks the index format and contiguous chunk ranges for fileName.
+// It checks that digests are SHA-256 hex strings and chunk sizes add up to the
+// source size. It does not read or hash file contents.
 func (index Index) Validate(fileName string) error {
 	if index.Version != Version {
 		return fmt.Errorf("unsupported index version %d", index.Version)

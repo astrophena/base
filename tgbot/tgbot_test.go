@@ -42,10 +42,14 @@ func TestSendText(t *testing.T) {
 		ChatID:   "-10020",
 		ThreadID: 7,
 		Text:     "**Hello**",
-		Keyboard: [][]Button{{{
-			Text: "Open",
-			URL:  "https://example.com",
-		}}},
+		Keyboard: [][]Button{
+			{
+				{
+					Text: "Open",
+					URL:  "https://example.com",
+				},
+			},
+		},
 		DisableLinkPreview: true,
 	})
 	if err != nil {
@@ -57,19 +61,25 @@ func TestSendText(t *testing.T) {
 		ThreadID: 7,
 		Message: tgmarkup.Message{
 			Text: "Hello\n\n",
-			Entities: []tgmarkup.Entity{{
-				Type:   tgmarkup.Bold,
-				Length: 5,
-			}},
+			Entities: []tgmarkup.Entity{
+				{
+					Type:   tgmarkup.Bold,
+					Length: 5,
+				},
+			},
 		},
 		LinkPreview: linkPreview{
 			Disabled: true,
 		},
 		Keyboard: &keyboardMarkup{
-			InlineKeyboard: [][]Button{{{
-				Text: "Open",
-				URL:  "https://example.com",
-			}}},
+			InlineKeyboard: [][]Button{
+				{
+					{
+						Text: "Open",
+						URL:  "https://example.com",
+					},
+				},
+			},
 		},
 	})
 }
@@ -94,10 +104,14 @@ func TestSendSplitsRenderedText(t *testing.T) {
 	_, err := c.Send(t.Context(), Message{
 		ChatID: "20",
 		Text:   "**" + strings.Repeat("😀", 2049) + "**",
-		Keyboard: [][]Button{{{
-			Text: "Open",
-			URL:  "https://example.com",
-		}}},
+		Keyboard: [][]Button{
+			{
+				{
+					Text: "Open",
+					URL:  "https://example.com",
+				},
+			},
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -111,14 +125,18 @@ func TestSendSplitsRenderedText(t *testing.T) {
 	if requests[0].Keyboard != nil || requests[1].Keyboard == nil {
 		t.Error("keyboard is not on final chunk")
 	}
-	testutil.AssertEqual(t, requests[0].Entities, []tgmarkup.Entity{{
-		Type:   tgmarkup.Bold,
-		Length: 4096,
-	}})
-	testutil.AssertEqual(t, requests[1].Entities, []tgmarkup.Entity{{
-		Type:   tgmarkup.Bold,
-		Length: 2,
-	}})
+	testutil.AssertEqual(t, requests[0].Entities, []tgmarkup.Entity{
+		{
+			Type:   tgmarkup.Bold,
+			Length: 4096,
+		},
+	})
+	testutil.AssertEqual(t, requests[1].Entities, []tgmarkup.Entity{
+		{
+			Type:   tgmarkup.Bold,
+			Length: 2,
+		},
+	})
 }
 
 func TestSendMediaGroupWithSingletonTail(t *testing.T) {
@@ -175,10 +193,14 @@ func TestSendMediaGroupWithSingletonTail(t *testing.T) {
 		ChatID: "20",
 		Text:   "Caption",
 		Media:  media,
-		Keyboard: [][]Button{{{
-			Text: "Open",
-			URL:  "https://example.com",
-		}}},
+		Keyboard: [][]Button{
+			{
+				{
+					Text: "Open",
+					URL:  "https://example.com",
+				},
+			},
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -208,10 +230,12 @@ func TestSendVideo(t *testing.T) {
 	ids, err := c.Send(t.Context(), Message{
 		ChatID: "20",
 		Text:   "Caption",
-		Media: []Media{{
-			Type: "video/mp4",
-			URL:  "https://example.com/video",
-		}},
+		Media: []Media{
+			{
+				Type: "video/mp4",
+				URL:  "https://example.com/video",
+			},
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -255,47 +279,59 @@ func TestSplitMessage(t *testing.T) {
 
 	msg := tgmarkup.Message{
 		Text: "first\nsecond",
-		Entities: []tgmarkup.Entity{{
-			Type:   tgmarkup.Bold,
-			Length: 12,
-		}},
+		Entities: []tgmarkup.Entity{
+			{
+				Type:   tgmarkup.Bold,
+				Length: 12,
+			},
+		},
 	}
 	testutil.AssertEqual(t, split(msg, 8), []tgmarkup.Message{
 		{
 			Text: "first\n",
-			Entities: []tgmarkup.Entity{{
-				Type:   tgmarkup.Bold,
-				Length: 6,
-			}},
+			Entities: []tgmarkup.Entity{
+				{
+					Type:   tgmarkup.Bold,
+					Length: 6,
+				},
+			},
 		},
 		{
 			Text: "second",
-			Entities: []tgmarkup.Entity{{
-				Type:   tgmarkup.Bold,
-				Length: 6,
-			}},
+			Entities: []tgmarkup.Entity{
+				{
+					Type:   tgmarkup.Bold,
+					Length: 6,
+				},
+			},
 		},
 	})
 
 	msg = tgmarkup.Message{
 		Text: strings.Repeat("😀", 513),
-		Entities: []tgmarkup.Entity{{
-			Type:   tgmarkup.Bold,
-			Length: 1026,
-		}},
+		Entities: []tgmarkup.Entity{
+			{
+				Type:   tgmarkup.Bold,
+				Length: 1026,
+			},
+		},
 	}
 	parts := split(msg, 1024)
 	if len(parts) != 2 || len([]rune(parts[0].Text)) != 512 || len([]rune(parts[1].Text)) != 1 {
 		t.Fatalf("caption split = %+v", parts)
 	}
-	testutil.AssertEqual(t, parts[0].Entities, []tgmarkup.Entity{{
-		Type:   tgmarkup.Bold,
-		Length: 1024,
-	}})
-	testutil.AssertEqual(t, parts[1].Entities, []tgmarkup.Entity{{
-		Type:   tgmarkup.Bold,
-		Length: 2,
-	}})
+	testutil.AssertEqual(t, parts[0].Entities, []tgmarkup.Entity{
+		{
+			Type:   tgmarkup.Bold,
+			Length: 1024,
+		},
+	})
+	testutil.AssertEqual(t, parts[1].Entities, []tgmarkup.Entity{
+		{
+			Type:   tgmarkup.Bold,
+			Length: 2,
+		},
+	})
 }
 
 func TestRetryAfter(t *testing.T) {

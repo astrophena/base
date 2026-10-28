@@ -2,11 +2,7 @@
 // Use of this source code is governed by the ISC
 // license that can be found in the LICENSE.md file.
 
-// Package progressbar implements a simple, non-animated progress bar with
-// elapsed-time updates, inspired by [alive-progress]. Non-interactive bars emit
-// only messages written with [Bar.Printf].
-//
-// [alive-progress]: https://github.com/rsalmei/alive-progress
+// Package progressbar displays command progress in a terminal.
 package progressbar
 
 import (
@@ -69,7 +65,11 @@ func New(w io.Writer, total int, interactive bool, opts ...Option) *Bar {
 	if total < 0 {
 		panic("progressbar: negative total")
 	}
-	b := &Bar{w: w, total: total, interactive: interactive}
+	b := &Bar{
+		w:           w,
+		total:       total,
+		interactive: interactive,
+	}
 	for _, opt := range opts {
 		opt(b)
 	}

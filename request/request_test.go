@@ -152,7 +152,8 @@ func TestMakeContentType(t *testing.T) {
 		want    string
 	}{
 		"JSON default": {
-			body: map[string]string{"name": "test"}, want: "application/json",
+			body: map[string]string{"name": "test"},
+			want: "application/json",
 		},
 		"JSON caller header": {
 			body:    map[string]string{"name": "test"},
@@ -160,7 +161,8 @@ func TestMakeContentType(t *testing.T) {
 			want:    "application/vnd.example+json",
 		},
 		"form default": {
-			body: url.Values{"name": {"test"}}, want: "application/x-www-form-urlencoded",
+			body: url.Values{"name": {"test"}},
+			want: "application/x-www-form-urlencoded",
 		},
 		"form caller header": {
 			body:    url.Values{"name": {"test"}},
@@ -168,14 +170,17 @@ func TestMakeContentType(t *testing.T) {
 			want:    "application/x-www-form-urlencoded; charset=utf-8",
 		},
 		"raw bytes": {
-			body: []byte("test"), want: "",
+			body: []byte("test"),
+			want: "",
 		},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			got, err := request.Make[request.Bytes](t.Context(), request.Params{
-				Method: http.MethodPost, URL: ts.URL,
-				Body: tc.body, Headers: tc.headers,
+				Method:  http.MethodPost,
+				URL:     ts.URL,
+				Body:    tc.body,
+				Headers: tc.headers,
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -200,12 +205,15 @@ func TestMakeIgnoreResponse(t *testing.T) {
 	defer ts.Close()
 
 	if _, err := request.Make[request.IgnoreResponse](t.Context(), request.Params{
-		URL: ts.URL + "/ok", WantStatusCode: http.StatusAccepted,
+		URL:            ts.URL + "/ok",
+		WantStatusCode: http.StatusAccepted,
 	}); err != nil {
 		t.Fatalf("wanted status with non-JSON body: %v", err)
 	}
 
-	_, err := request.Make[request.IgnoreResponse](t.Context(), request.Params{URL: ts.URL + "/fail"})
+	_, err := request.Make[request.IgnoreResponse](t.Context(), request.Params{
+		URL: ts.URL + "/fail",
+	})
 	var statusErr *request.StatusError
 	if !errors.As(err, &statusErr) {
 		t.Fatalf("error = %v, want StatusError", err)
@@ -284,15 +292,26 @@ func TestMakeMaxResponseBytes(t *testing.T) {
 
 	cases := map[string]func(int64) error{
 		"JSON": func(limit int64) error {
-			_, err := request.Make[struct{ OK bool }](t.Context(), request.Params{URL: ts.URL, MaxResponseBytes: limit})
+			_, err := request.Make[struct {
+				OK bool
+			}](t.Context(), request.Params{
+				URL:              ts.URL,
+				MaxResponseBytes: limit,
+			})
 			return err
 		},
 		"bytes": func(limit int64) error {
-			_, err := request.Make[request.Bytes](t.Context(), request.Params{URL: ts.URL, MaxResponseBytes: limit})
+			_, err := request.Make[request.Bytes](t.Context(), request.Params{
+				URL:              ts.URL,
+				MaxResponseBytes: limit,
+			})
 			return err
 		},
 		"ignored": func(limit int64) error {
-			_, err := request.Make[request.IgnoreResponse](t.Context(), request.Params{URL: ts.URL, MaxResponseBytes: limit})
+			_, err := request.Make[request.IgnoreResponse](t.Context(), request.Params{
+				URL:              ts.URL,
+				MaxResponseBytes: limit,
+			})
 			return err
 		},
 	}
@@ -327,14 +346,27 @@ func TestMakeStatusErrorBodyLimit(t *testing.T) {
 		wantLen   int
 		truncated bool
 	}{
-		"at default limit":     {path: "/exact", wantLen: limit},
-		"over default limit":   {path: "/large", wantLen: limit, truncated: true},
-		"smaller caller limit": {path: "/large", max: 10, wantLen: 10, truncated: true},
+		"at default limit": {
+			path:    "/exact",
+			wantLen: limit,
+		},
+		"over default limit": {
+			path:      "/large",
+			wantLen:   limit,
+			truncated: true,
+		},
+		"smaller caller limit": {
+			path:      "/large",
+			max:       10,
+			wantLen:   10,
+			truncated: true,
+		},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			_, err := request.Make[request.IgnoreResponse](t.Context(), request.Params{
-				URL: ts.URL + tc.path, MaxResponseBytes: tc.max,
+				URL:              ts.URL + tc.path,
+				MaxResponseBytes: tc.max,
 			})
 			var statusErr *request.StatusError
 			if !errors.As(err, &statusErr) {

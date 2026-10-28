@@ -2,7 +2,7 @@
 // Use of this source code is governed by the ISC
 // license that can be found in the LICENSE.md file.
 
-// Package sse provides a server implementation for Server-Sent Events (SSE).
+// Package sse broadcasts server-sent events to connected HTTP clients.
 package sse
 
 import (
@@ -16,8 +16,11 @@ import (
 
 const clientChanBuf = 16
 
-// Streamer manages a pool of connected SSE clients and broadcasts messages to them.
-// A Streamer must not be copied after first use.
+// Streamer broadcasts events to connected HTTP clients. Create one with
+// [NewStreamer]; the zero value cannot accept clients. Its methods are safe
+// for concurrent use. A Streamer must not be copied after first use.
+// Each client has a queue of 16 events; events sent to a full queue are dropped.
+// New clients receive only events sent after they connect.
 type Streamer struct {
 	mu      sync.RWMutex
 	clients map[chan string]struct{}
@@ -30,11 +33,12 @@ func NewStreamer() *Streamer {
 	}
 }
 
-// ErrStreamingUnsupported is returned when SSE is unsupported for the HTTP
-// connection.
+// ErrStreamingUnsupported indicates that a response writer lacks [http.Flusher].
+// [Streamer.ServeHTTP] writes its message in an HTTP 501 response.
 var ErrStreamingUnsupported = errors.New("streaming unsupported: http.ResponseWriter does not implement http.Flusher")
 
-// ServeHTTP implements the [http.Handler] interface.
+// ServeHTTP serves events until r's context is canceled. The response writer
+// must implement [http.Flusher]; otherwise ServeHTTP writes HTTP 501.
 func (s *Streamer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
@@ -71,13 +75,14 @@ func (s *Streamer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// Send broadcasts a plain text message to all connected clients.
-// The event name will be "message".
+// Send broadcasts a "message" event. data must be a single line.
+// Use [Streamer.SendJSON] for strings that contain newlines.
 func (s *Streamer) Send(data string) {
 	s.SendEvent("message", data)
 }
 
-// SendEvent broadcasts a message with a custom event name to all connected clients.
+// SendEvent queues an event for each connected client, dropping it if the
+// client's queue is full. event and data must contain no line breaks.
 func (s *Streamer) SendEvent(event, data string) {
 	var buf bytes.Buffer
 	fmt.Fprintf(&buf, "event: %s\n", event)
@@ -87,8 +92,9 @@ func (s *Streamer) SendEvent(event, data string) {
 	s.broadcast(msg)
 }
 
-// SendJSON marshals a Go value to JSON and broadcasts it as an event to all
-// connected clients.
+// SendJSON encodes v as JSON and sends it with [Streamer.SendEvent]. It returns
+// encoding errors; a nil error does not guarantee delivery. event must contain
+// no line breaks.
 func (s *Streamer) SendJSON(event string, v any) error {
 	data, err := json.Marshal(v)
 	if err != nil {

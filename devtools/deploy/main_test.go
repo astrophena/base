@@ -45,12 +45,14 @@ func TestBuildArtifactManifest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := &cli.Env{Getenv: func(name string) string {
-		if name == "GITHUB_SHA" {
-			return "deadbeef"
-		}
-		return ""
-	}}
+	env := &cli.Env{
+		Getenv: func(name string) string {
+			if name == "GITHUB_SHA" {
+				return "deadbeef"
+			}
+			return ""
+		},
+	}
 	manifest, localPaths, err := buildArtifactManifest(context.Background(), []string{rootfs, kernel}, "20260608120000", publicKey, artifactUploadModeFixed, 6, env)
 	if err != nil {
 		t.Fatal(err)
@@ -115,11 +117,13 @@ func TestBuildArtifactManifestCDC(t *testing.T) {
 	if got, want := manifest.Files[0].SHA256, wantHash; got != want {
 		t.Fatalf("file SHA256 = %q, want %q", got, want)
 	}
-	if got, want := manifest.Files[0].Chunks, []cdc.Chunk{{
-		Index:  0,
-		Size:   int64(len(content)),
-		SHA256: wantHash,
-	}}; !slices.Equal(got, want) {
+	if got, want := manifest.Files[0].Chunks, []cdc.Chunk{
+		{
+			Index:  0,
+			Size:   int64(len(content)),
+			SHA256: wantHash,
+		},
+	}; !slices.Equal(got, want) {
 		t.Fatalf("chunks = %#v, want %#v", got, want)
 	}
 }
@@ -134,7 +138,10 @@ func TestArtifactSigningKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pemKey := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: pkcs8}))
+	pemKey := string(pem.EncodeToMemory(&pem.Block{
+		Type:  "PRIVATE KEY",
+		Bytes: pkcs8,
+	}))
 
 	cases := map[string]string{
 		"base64 seed":        base64.StdEncoding.EncodeToString(seed),
@@ -144,12 +151,14 @@ func TestArtifactSigningKey(t *testing.T) {
 	}
 	for name, value := range cases {
 		t.Run(name, func(t *testing.T) {
-			env := &cli.Env{Getenv: func(got string) string {
-				if got == "KEY" {
-					return value
-				}
-				return ""
-			}}
+			env := &cli.Env{
+				Getenv: func(got string) string {
+					if got == "KEY" {
+						return value
+					}
+					return ""
+				},
+			}
 			got, err := artifactSigningKey(env, "KEY")
 			if err != nil {
 				t.Fatal(err)
@@ -177,9 +186,11 @@ func TestRunArtifactDeploymentUsesUploadToken(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var uploadBody artifactCreateUploadRequest
-	var chunkCount int
-	var completed bool
+	var (
+		uploadBody artifactCreateUploadRequest
+		chunkCount int
+		completed  bool
+	)
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/oidc":
@@ -189,7 +200,9 @@ func TestRunArtifactDeploymentUsesUploadToken(t *testing.T) {
 			if got, want := r.URL.Query().Get("audience"), "aud"; got != want {
 				t.Errorf("audience = %q, want %q", got, want)
 			}
-			json.NewEncoder(w).Encode(tokenResponse{Value: "oidc-token"})
+			json.NewEncoder(w).Encode(tokenResponse{
+				Value: "oidc-token",
+			})
 
 		case r.URL.Path == "/artifact/dungeon/uploads":
 			if got, want := r.Method, http.MethodPost; got != want {
@@ -297,23 +310,39 @@ func TestUploadArtifactFileChunksSkipsPresentAndDuplicateCDCChunks(t *testing.T)
 	}
 
 	var paths []string
-	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		paths = append(paths, r.URL.Path)
-		return jsonResponse(t, http.StatusOK, `{"status":"success"}`), nil
-	})}
+	client := &http.Client{
+		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			paths = append(paths, r.URL.Path)
+			return jsonResponse(t, http.StatusOK, `{"status":"success"}`), nil
+		}),
+	}
 
 	shaA := strings.Repeat("a", 64)
 	shaB := strings.Repeat("b", 64)
 	file := artifactManifestFile{
 		Path: "rootfs.erofs",
 		Chunks: []cdc.Chunk{
-			{Index: 0, Size: 4, SHA256: shaA},
-			{Index: 1, Size: 4, SHA256: shaB},
-			{Index: 2, Size: 4, SHA256: shaB},
+			{
+				Index:  0,
+				Size:   4,
+				SHA256: shaA,
+			},
+			{
+				Index:  1,
+				Size:   4,
+				SHA256: shaB,
+			},
+			{
+				Index:  2,
+				Size:   4,
+				SHA256: shaB,
+			},
 		},
 	}
 	uploaded := make(map[string]bool)
-	a := &app{serverURL: "https://deploy.test"}
+	a := &app{
+		serverURL: "https://deploy.test",
+	}
 	if err := a.uploadArtifactFileChunks(context.Background(), client, "token", "dungeon", "upload-1", artifactPath, file, map[int]bool{0: true}, uploaded, io.Discard); err != nil {
 		t.Fatal(err)
 	}
@@ -325,35 +354,41 @@ func TestUploadArtifactFileChunksSkipsPresentAndDuplicateCDCChunks(t *testing.T)
 
 func TestUploadArtifactChunkAttemptProvidesReplayableBody(t *testing.T) {
 	data := []byte("artifact chunk")
-	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		if r.GetBody == nil {
-			t.Fatal("GetBody is nil")
-		}
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
-			t.Fatalf("read request body: %v", err)
-		}
-		if !bytes.Equal(body, data) {
-			t.Fatalf("request body = %q, want %q", body, data)
-		}
+	client := &http.Client{
+		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if r.GetBody == nil {
+				t.Fatal("GetBody is nil")
+			}
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Fatalf("read request body: %v", err)
+			}
+			if !bytes.Equal(body, data) {
+				t.Fatalf("request body = %q, want %q", body, data)
+			}
 
-		replayedBody, err := r.GetBody()
-		if err != nil {
-			t.Fatalf("GetBody: %v", err)
-		}
-		defer replayedBody.Close()
-		replayed, err := io.ReadAll(replayedBody)
-		if err != nil {
-			t.Fatalf("read replayed body: %v", err)
-		}
-		if !bytes.Equal(replayed, data) {
-			t.Fatalf("replayed body = %q, want %q", replayed, data)
-		}
+			replayedBody, err := r.GetBody()
+			if err != nil {
+				t.Fatalf("GetBody: %v", err)
+			}
+			defer replayedBody.Close()
+			replayed, err := io.ReadAll(replayedBody)
+			if err != nil {
+				t.Fatalf("read replayed body: %v", err)
+			}
+			if !bytes.Equal(replayed, data) {
+				t.Fatalf("replayed body = %q, want %q", replayed, data)
+			}
 
-		return jsonResponse(t, http.StatusOK, `{"status":"success"}`), nil
-	})}
+			return jsonResponse(t, http.StatusOK, `{"status":"success"}`), nil
+		}),
+	}
 
-	chunk := cdc.Chunk{Index: 0, Size: int64(len(data)), SHA256: "sha"}
+	chunk := cdc.Chunk{
+		Index:  0,
+		Size:   int64(len(data)),
+		SHA256: "sha",
+	}
 	if err := uploadArtifactChunkAttempt(context.Background(), client, "token", "https://deploy.test/chunk", chunk, data); err != nil {
 		t.Fatal(err)
 	}
@@ -368,22 +403,28 @@ func TestUploadArtifactFileChunksRetriesTemporaryNetworkError(t *testing.T) {
 	defer replaceArtifactChunkUploadSleep(func(context.Context, time.Duration) bool { return true })()
 
 	var attempts int
-	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		attempts++
-		if attempts == 1 {
-			return nil, temporaryNetError{}
-		}
-		return jsonResponse(t, http.StatusOK, `{"status":"success"}`), nil
-	})}
+	client := &http.Client{
+		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			attempts++
+			if attempts == 1 {
+				return nil, temporaryNetError{}
+			}
+			return jsonResponse(t, http.StatusOK, `{"status":"success"}`), nil
+		}),
+	}
 
-	a := &app{serverURL: "https://deploy.test"}
+	a := &app{
+		serverURL: "https://deploy.test",
+	}
 	file := artifactManifestFile{
 		Path: "rootfs.erofs",
-		Chunks: []cdc.Chunk{{
-			Index:  0,
-			Size:   int64(len("artifact")),
-			SHA256: "sha",
-		}},
+		Chunks: []cdc.Chunk{
+			{
+				Index:  0,
+				Size:   int64(len("artifact")),
+				SHA256: "sha",
+			},
+		},
 	}
 	if err := a.uploadArtifactFileChunks(context.Background(), client, "token", "dungeon", "upload-1", artifactPath, file, nil, nil, io.Discard); err != nil {
 		t.Fatal(err)
@@ -403,27 +444,33 @@ func TestUploadArtifactFileChunksRetriesStalledUpload(t *testing.T) {
 	defer replaceArtifactChunkUploadStallTimeout(time.Millisecond)()
 
 	var attempts int
-	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		attempts++
-		if attempts == 1 {
-			var buf [1]byte
-			if _, err := r.Body.Read(buf[:]); err != nil {
-				t.Errorf("read first upload byte: %v", err)
+	client := &http.Client{
+		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			attempts++
+			if attempts == 1 {
+				var buf [1]byte
+				if _, err := r.Body.Read(buf[:]); err != nil {
+					t.Errorf("read first upload byte: %v", err)
+				}
+				<-r.Context().Done()
+				return nil, r.Context().Err()
 			}
-			<-r.Context().Done()
-			return nil, r.Context().Err()
-		}
-		return jsonResponse(t, http.StatusOK, `{"status":"success"}`), nil
-	})}
+			return jsonResponse(t, http.StatusOK, `{"status":"success"}`), nil
+		}),
+	}
 
-	a := &app{serverURL: "https://deploy.test"}
+	a := &app{
+		serverURL: "https://deploy.test",
+	}
 	file := artifactManifestFile{
 		Path: "rootfs.erofs",
-		Chunks: []cdc.Chunk{{
-			Index:  0,
-			Size:   int64(len("artifact")),
-			SHA256: "sha",
-		}},
+		Chunks: []cdc.Chunk{
+			{
+				Index:  0,
+				Size:   int64(len("artifact")),
+				SHA256: "sha",
+			},
+		},
 	}
 	if err := a.uploadArtifactFileChunks(context.Background(), client, "token", "dungeon", "upload-1", artifactPath, file, nil, nil, io.Discard); err != nil {
 		t.Fatal(err)

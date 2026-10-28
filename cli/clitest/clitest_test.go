@@ -47,7 +47,9 @@ func (asError) Error() string { return "converted error" }
 func (asError) As(target any) bool {
 	p, ok := target.(**customError)
 	if ok {
-		*p = &customError{msg: "converted error"}
+		*p = &customError{
+			msg: "converted error",
+		}
 	}
 	return ok
 }
@@ -69,7 +71,9 @@ func (a *testApp) Run(ctx context.Context) error {
 		case "error_is":
 			return errWrapper
 		case "error_as":
-			return &customError{msg: "custom error"}
+			return &customError{
+				msg: "custom error",
+			}
 		case "print_stdout":
 			fmt.Fprint(env.Stdout, "hello from stdout")
 		case "print_stderr":
@@ -150,15 +154,21 @@ func TestRunErrorTypes(t *testing.T) {
 		wantType error
 	}{
 		"typed nil target": {
-			err:      &customError{msg: "custom error"},
+			err: &customError{
+				msg: "custom error",
+			},
 			wantType: (*customError)(nil),
 		},
 		"wrapped": {
-			err:      fmt.Errorf("wrapped: %w", &customError{msg: "custom error"}),
+			err: fmt.Errorf("wrapped: %w", &customError{
+				msg: "custom error",
+			}),
 			wantType: &customError{},
 		},
 		"joined": {
-			err:      errors.Join(errTest, &customError{msg: "custom error"}),
+			err: errors.Join(errTest, &customError{
+				msg: "custom error",
+			}),
 			wantType: &customError{},
 		},
 		"custom As": {
@@ -170,7 +180,9 @@ func TestRunErrorTypes(t *testing.T) {
 			wantType: valueError(""),
 		},
 		"both expectations": {
-			err:      errors.Join(errWrapper, &customError{msg: "custom error"}),
+			err: errors.Join(errWrapper, &customError{
+				msg: "custom error",
+			}),
 			wantErr:  errTest,
 			wantType: &customError{},
 		},
@@ -182,7 +194,10 @@ func TestRunErrorTypes(t *testing.T) {
 			clitest.Run(t, func(t *testing.T) cli.AppFunc {
 				return func(context.Context) error { return tc.err }
 			}, map[string]clitest.Case[cli.AppFunc]{
-				"error": {WantErr: tc.wantErr, WantErrType: tc.wantType},
+				"error": {
+					WantErr:     tc.wantErr,
+					WantErrType: tc.wantType,
+				},
 			})
 		})
 	}
@@ -254,8 +269,12 @@ func TestRunParallel(t *testing.T) {
 			runs.Add(1)
 			return func(context.Context) error { return nil }
 		}, map[string]clitest.Case[cli.AppFunc]{
-			"first":  {Parallel: true},
-			"second": {Parallel: true},
+			"first": {
+				Parallel: true,
+			},
+			"second": {
+				Parallel: true,
+			},
 		})
 		testutil.AssertEqual(t, runs.Load(), int32(0))
 	})
@@ -313,7 +332,9 @@ func TestRunCanceledContext(t *testing.T) {
 	clitest.RunContext(ctx, t, func(t *testing.T) cli.AppFunc {
 		return func(ctx context.Context) error { return ctx.Err() }
 	}, map[string]clitest.Case[cli.AppFunc]{
-		"canceled": {WantErr: context.Canceled},
+		"canceled": {
+			WantErr: context.Canceled,
+		},
 	})
 }
 
@@ -325,7 +346,9 @@ func TestRunContextDeadline(t *testing.T) {
 	clitest.RunContext(ctx, t, func(t *testing.T) cli.AppFunc {
 		return func(ctx context.Context) error { return ctx.Err() }
 	}, map[string]clitest.Case[cli.AppFunc]{
-		"expired": {WantErr: context.DeadlineExceeded},
+		"expired": {
+			WantErr: context.DeadlineExceeded,
+		},
 	})
 }
 
@@ -355,57 +378,81 @@ func TestRunFailures(t *testing.T) {
 		want   string
 	}{
 		"unexpected error": {
-			err:  errTest,
-			tc:   clitest.Case[cli.AppFunc]{WantNothingPrinted: true},
+			err: errTest,
+			tc: clitest.Case[cli.AppFunc]{
+				WantNothingPrinted: true,
+			},
 			want: "unexpected error: test error",
 		},
 		"missing error": {
-			tc:   clitest.Case[cli.AppFunc]{WantErr: errTest},
+			tc: clitest.Case[cli.AppFunc]{
+				WantErr: errTest,
+			},
 			want: "error = <nil>; want error matching test error",
 		},
 		"wrong error": {
-			err:  errors.New("other error"),
-			tc:   clitest.Case[cli.AppFunc]{WantErr: errTest},
+			err: errors.New("other error"),
+			tc: clitest.Case[cli.AppFunc]{
+				WantErr: errTest,
+			},
 			want: "error = other error; want error matching test error",
 		},
 		"missing error type": {
-			tc:   clitest.Case[cli.AppFunc]{WantErrType: (*customError)(nil)},
+			tc: clitest.Case[cli.AppFunc]{
+				WantErrType: (*customError)(nil),
+			},
 			want: "error = <nil> (<nil>); want error type *clitest_test.customError",
 		},
 		"wrong error type": {
-			err:  errTest,
-			tc:   clitest.Case[cli.AppFunc]{WantErrType: &customError{}},
+			err: errTest,
+			tc: clitest.Case[cli.AppFunc]{
+				WantErrType: &customError{},
+			},
 			want: "want error type *clitest_test.customError",
 		},
 		"both require Is": {
-			err:  &customError{},
-			tc:   clitest.Case[cli.AppFunc]{WantErr: errTest, WantErrType: &customError{}},
+			err: &customError{},
+			tc: clitest.Case[cli.AppFunc]{
+				WantErr:     errTest,
+				WantErrType: &customError{},
+			},
 			want: "want error matching test error",
 		},
 		"both require As": {
-			err:  errTest,
-			tc:   clitest.Case[cli.AppFunc]{WantErr: errTest, WantErrType: &customError{}},
+			err: errTest,
+			tc: clitest.Case[cli.AppFunc]{
+				WantErr:     errTest,
+				WantErrType: &customError{},
+			},
 			want: "want error type *clitest_test.customError",
 		},
 		"stdout substring": {
 			stdout: "actual stdout",
-			tc:     clitest.Case[cli.AppFunc]{WantInStdout: "expected stdout"},
-			want:   `stdout must contain "expected stdout", got: "actual stdout"`,
+			tc: clitest.Case[cli.AppFunc]{
+				WantInStdout: "expected stdout",
+			},
+			want: `stdout must contain "expected stdout", got: "actual stdout"`,
 		},
 		"stderr substring": {
 			stderr: "actual stderr",
-			tc:     clitest.Case[cli.AppFunc]{WantInStderr: "expected stderr"},
-			want:   `stderr must contain "expected stderr", got: "actual stderr"`,
+			tc: clitest.Case[cli.AppFunc]{
+				WantInStderr: "expected stderr",
+			},
+			want: `stderr must contain "expected stderr", got: "actual stderr"`,
 		},
 		"unexpected stdout": {
 			stdout: "actual stdout",
-			tc:     clitest.Case[cli.AppFunc]{WantNothingPrinted: true},
-			want:   `stdout must be empty, got: "actual stdout"`,
+			tc: clitest.Case[cli.AppFunc]{
+				WantNothingPrinted: true,
+			},
+			want: `stdout must be empty, got: "actual stdout"`,
 		},
 		"unexpected stderr": {
 			stderr: "actual stderr",
-			tc:     clitest.Case[cli.AppFunc]{WantNothingPrinted: true},
-			want:   `stderr must be empty, got: "actual stderr"`,
+			tc: clitest.Case[cli.AppFunc]{
+				WantNothingPrinted: true,
+			},
+			want: `stderr must be empty, got: "actual stderr"`,
 		},
 	}
 

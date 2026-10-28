@@ -24,7 +24,9 @@ func setupTestContext() (context.Context, *bytes.Buffer) {
 	var buf bytes.Buffer
 	level := new(slog.LevelVar)
 	level.Set(slog.LevelDebug)
-	h := slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: level})
+	h := slog.NewJSONHandler(&buf, &slog.HandlerOptions{
+		Level: level,
+	})
 	l := &logger.Logger{
 		Logger: slog.New(h),
 		Level:  level,
@@ -227,9 +229,18 @@ func TestRespondJSON_Invalid(t *testing.T) {
 		Name string `json:"name"`
 		Next *Node  `json:"next"`
 	}
-	n1 := Node{Name: "111", Next: nil}
-	n2 := Node{Name: "222", Next: &n1}
-	n3 := Node{Name: "333", Next: &n2}
+	n1 := Node{
+		Name: "111",
+		Next: nil,
+	}
+	n2 := Node{
+		Name: "222",
+		Next: &n1,
+	}
+	n3 := Node{
+		Name: "333",
+		Next: &n2,
+	}
 	n1.Next = &n3
 
 	w := httptest.NewRecorder()
@@ -250,12 +261,30 @@ func TestEscapeForJSON(t *testing.T) {
 		in   string
 		want string
 	}{
-		"empty string":                       {in: "", want: ""},
-		"basic string":                       {in: "Hello, world!", want: "Hello, world!"},
-		"escape backslash":                   {in: "This has a \\ backslash", want: "This has a \\\\ backslash"},
-		"escape quotes":                      {in: "He said, \"Hello\"!", want: "He said, \\\"Hello\\\"!"},
-		"escape control character (tab)":     {in: "This has a tab\tcharacter", want: "This has a tab\\\tcharacter"},
-		"escape control character (newline)": {in: "This has a newline\ncharacter", want: "This has a newline\\\ncharacter"},
+		"empty string": {
+			in:   "",
+			want: "",
+		},
+		"basic string": {
+			in:   "Hello, world!",
+			want: "Hello, world!",
+		},
+		"escape backslash": {
+			in:   "This has a \\ backslash",
+			want: "This has a \\\\ backslash",
+		},
+		"escape quotes": {
+			in:   "He said, \"Hello\"!",
+			want: "He said, \\\"Hello\\\"!",
+		},
+		"escape control character (tab)": {
+			in:   "This has a tab\tcharacter",
+			want: "This has a tab\\\tcharacter",
+		},
+		"escape control character (newline)": {
+			in:   "This has a newline\ncharacter",
+			want: "This has a newline\\\ncharacter",
+		},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

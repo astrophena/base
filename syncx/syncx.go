@@ -2,7 +2,6 @@
 // Use of this source code is governed by the ISC
 // license that can be found in the LICENSE.md file.
 
-// Package syncx contains useful synchronization primitives.
 package syncx
 
 import (
@@ -11,57 +10,75 @@ import (
 	"github.com/go4org/hashtriemap"
 )
 
-// Protect wraps T into [Protected].
-func Protect[T any](val T) Protected[T] { return Protected[T]{val: val} }
+// Protect guards val. All shared access to data referenced by val must go
+// through ReadAccess or WriteAccess.
+func Protect[T any](val T) Protected[T] {
+	return Protected[T]{
+		val: val,
+	}
+}
 
-// Protected provides synchronized access to a value of type T.
-// It should not be copied.
+// Protected guards a value with a read/write mutex. Its zero value guards the
+// zero value of T. A Protected must not be copied after first use.
 type Protected[T any] struct {
 	mu  sync.RWMutex
 	val T
 }
 
-// ReadAccess provides read access to the protected value.
+// ReadAccess calls f with the value under a read lock. f must not modify
+// shared data, keep references for later access, or call p's access methods.
 func (p *Protected[T]) ReadAccess(f func(T)) {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	f(p.val)
 }
 
-// WriteAccess provides write access to the protected value.
+// WriteAccess calls f under a write lock. f receives a copy of T; assigning
+// to it does not replace the stored value. Use a pointer, map, or slice to
+// change the stored data. f must not keep shared references after returning
+// or call p's access methods.
 func (p *Protected[T]) WriteAccess(f func(T)) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	f(p.val)
 }
 
-// Lazy represents a lazily computed value.
+// Lazy computes and caches a value once. Its zero value is ready to use, and
+// its methods are safe for concurrent use. A Lazy must not be copied after
+// first use. Get and GetErr share the cached result.
 type Lazy[T any] struct {
 	once sync.Once
 	val  T
 	err  error
 }
 
-// Get returns T, calling f to compute it, if necessary.
+// Get returns the cached value, calling f once to initialize it. Concurrent
+// calls wait for f to return. If f panics, later calls return the zero value
+// without retrying.
 func (l *Lazy[T]) Get(f func() T) T {
 	l.once.Do(func() { l.val = f() })
 	return l.val
 }
 
-// GetErr returns T and an error, calling f to compute them, if necessary.
+// GetErr returns the cached value and error, calling f once to initialize them.
+// Errors are cached without retrying. If Get initialized the value, the error
+// is nil. Panics behave as described in [Lazy.Get].
 func (l *Lazy[T]) GetErr(f func() (T, error)) (T, error) {
 	l.once.Do(func() { l.val, l.err = f() })
 	return l.val, l.err
 }
 
-// LimitedWaitGroup is a [sync.WaitGroup] that limits the number of concurrently
-// working goroutines.
+// LimitedWaitGroup waits for work while limiting the number of active workers.
+// Create one with [NewLimitedWaitGroup]; its zero value cannot start work.
+// A LimitedWaitGroup must not be copied after first use. As with [sync.WaitGroup],
+// start new work before calling Wait on a group with no active workers.
 type LimitedWaitGroup struct {
 	wg      sync.WaitGroup
 	workers chan struct{}
 }
 
-// NewLimitedWaitGroup returns a new [LimitedWaitGroup].
+// NewLimitedWaitGroup returns a group with limit worker slots. Use a positive
+// limit: a negative limit panics, and zero makes Go and positive Add calls block.
 func NewLimitedWaitGroup(limit int) *LimitedWaitGroup {
 	return &LimitedWaitGroup{
 		workers: make(chan struct{}, limit),
@@ -78,8 +95,8 @@ func (lwg *LimitedWaitGroup) Go(f func()) {
 	}()
 }
 
-// Add increments the counter of the [LimitedWaitGroup] by the specified delta.
-// It blocks if the number of active goroutines reaches the concurrency limit.
+// Add reserves delta worker slots, blocking until they are available.
+// Pair each slot with a Done call. Nonpositive deltas do nothing.
 func (lwg *LimitedWaitGroup) Add(delta int) {
 	for range delta {
 		lwg.workers <- struct{}{}
@@ -87,34 +104,41 @@ func (lwg *LimitedWaitGroup) Add(delta int) {
 	}
 }
 
-// Done decrements the counter of the [LimitedWaitGroup].
+// Done releases one worker slot. It blocks if there is no reserved slot.
 func (lwg *LimitedWaitGroup) Done() {
 	<-lwg.workers
 	lwg.wg.Done()
 }
 
-// Wait blocks until the counter of the [LimitedWaitGroup] becomes zero.
+// Wait blocks until all worker slots have been released.
 func (lwg *LimitedWaitGroup) Wait() { lwg.wg.Wait() }
 
-// Map is a generic version of [sync.Map].
-type Map[K comparable, V any] struct{ m hashtriemap.HashTrieMap[K, V] }
+// Map stores typed keys and values for concurrent use. Its zero value is ready
+// to use. A Map must not be copied after first use. Callers must synchronize
+// changes to data referenced by stored values.
+type Map[K comparable, V any] struct {
+	m hashtriemap.HashTrieMap[K, V]
+}
 
-// Load is [sync.Map.Load].
+// Load returns the value for key and whether it was present.
 func (m *Map[K, V]) Load(key K) (value V, ok bool) { return m.m.Load(key) }
 
-// Store is [sync.Map.Store].
+// Store sets the value for key, replacing any previous value.
 func (m *Map[K, V]) Store(key K, value V) { m.m.Store(key, value) }
 
-// LoadOrStore is [sync.Map.LoadOrStore].
+// LoadOrStore returns the existing value for key, or stores and returns value.
+// loaded reports whether the key was already present.
 func (m *Map[K, V]) LoadOrStore(key K, value V) (actual V, loaded bool) {
 	return m.m.LoadOrStore(key, value)
 }
 
-// LoadAndDelete is [sync.Map.LoadAndDelete].
+// LoadAndDelete deletes key and returns its previous value and whether it existed.
 func (m *Map[K, V]) LoadAndDelete(key K) (value V, loaded bool) { return m.m.LoadAndDelete(key) }
 
-// Delete is [sync.Map.Delete].
+// Delete removes key if it is present.
 func (m *Map[K, V]) Delete(key K) { m.m.Delete(key) }
 
-// Range is [sync.Map.Range].
+// Range calls f for each entry in unspecified order, stopping when f returns
+// false. It can observe concurrent changes and does not take a snapshot.
+// See [sync.Map.Range].
 func (m *Map[K, V]) Range(f func(key K, value V) bool) { m.m.Range(f) }

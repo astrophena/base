@@ -2,18 +2,6 @@
 // Use of this source code is governed by the ISC
 // license that can be found in the LICENSE.md file.
 
-// Package metrics lets a program report numbers: events counted, current
-// values, and measurements grouped into ranges.
-//
-// Define metrics once and register them before the program starts work. Put
-// the Registry in a context, then use Get(ctx) to record values. With no
-// registry in the context, Get returns a writer that does nothing.
-//
-// Write and Handler export Prometheus text. Collectors read live values when
-// someone asks for a snapshot. Values are lost when the process exits.
-// Scraping a socket-activated service starts it, so scrape on demand if the
-// service should sleep. Monitor startup failures and startup delay outside
-// the service.
 package metrics
 
 import (
@@ -52,17 +40,21 @@ type descriptor struct {
 // after creation and can be used in several registries.
 type Metric interface{ descriptor() *descriptor }
 
-// Counter counts events. It can only increase.
+// Counter defines an event count that can only increase. Create it with
+// [NewCounter] or [MustCounter]; a zero Counter cannot be registered.
 type Counter struct {
 	d descriptor
 }
 
-// Gauge holds a value that can rise or fall.
+// Gauge defines a value that can rise or fall. Create it with [NewGauge] or
+// [MustGauge]; a zero Gauge cannot be registered.
 type Gauge struct {
 	d descriptor
 }
 
-// Histogram counts observations in ranges set by its bucket boundaries.
+// Histogram defines observation counts and a sum using fixed bucket boundaries.
+// Create it with [NewHistogram] or [MustHistogram]; a zero Histogram cannot be
+// registered.
 type Histogram struct {
 	d descriptor
 }

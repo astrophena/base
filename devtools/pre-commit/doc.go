@@ -3,15 +3,27 @@
 // license that can be found in the LICENSE.md file.
 
 /*
-Pre-commit runs repository checks. Outside CI, its first run also installs a
-.git/hooks/pre-commit script that runs the same checks before each commit.
+Pre-commit runs repository checks.
 
-Run it from a repository root. Configure checks in the pre-commit.json entry
-of .devtools/config.txtar. Each JSON object has these fields:
+Run it from the repository root:
 
-  - run: command and arguments, such as ["go", "test", "./..."].
-  - skip_in_ci: skip when CI=true.
-  - only_in_ci: run only when CI=true.
+	$ go tool pre-commit
+
+Configure an ordered array of checks in .devtools/config.txtar:
+
+	-- pre-commit.json --
+	[
+	  {"run": ["go", "test", "./..."]},
+	  {"run": ["go", "vet", "./..."], "only_in_ci": true}
+	]
+
+Each run array contains a program and its arguments, executed without a shell.
+Checks run in order and stop at the first failure. Failures include the command's
+stdout and stderr; successful output is suppressed.
+
+Set skip_in_ci or only_in_ci to select checks when CI=true. Outside CI, the
+command installs .git/hooks/pre-commit if it is absent, before running checks.
+An existing hook is left in place. In CI, no hook is installed.
 */
 package main
 

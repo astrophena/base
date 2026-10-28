@@ -2,7 +2,7 @@
 // Use of this source code is governed by the ISC
 // license that can be found in the LICENSE.md file.
 
-// Package logger provides a context-aware logger built on [slog].
+// Package logger writes structured logs using a logger stored in a context.
 package logger
 
 import (
@@ -91,18 +91,19 @@ func (h *multiHandler) Detach(handler slog.Handler) {
 	h.handlers = newHandlers
 }
 
-// Logger encapsulates an [slog.Logger] and allows attaching and detaching
-// multiple [slog.Handler] at runtime.
-//
-// It also holds a [slog.LevelVar] that can be used to control the level of handlers that are created with it.
+// Logger writes to handlers that can be attached and detached at runtime.
+// Create one with [New]; its zero value is not ready to use. Logging, Attach,
+// and Detach are safe for concurrent use. Configure the exported fields before
+// sharing the logger.
 type Logger struct {
 	*slog.Logger
+	// Level controls handlers that use it as slog.HandlerOptions.Level.
 	Level   *slog.LevelVar
 	handler *multiHandler
 }
 
-// New creates a new Logger. The logger initially has no handlers.
-// Its LevelVar is initialized to LevelInfo if level is nil.
+// New returns a logger with no handlers, so it discards messages until Attach
+// is called. If level is nil, New creates a LevelVar set to [slog.LevelInfo].
 func New(level *slog.LevelVar) *Logger {
 	if level == nil {
 		level = new(slog.LevelVar)
@@ -116,12 +117,14 @@ func New(level *slog.LevelVar) *Logger {
 	}
 }
 
-// Attach attaches a handler to the logger.
+// Attach adds h to the logger's handlers. Repeated calls with the same handler
+// cause repeated writes. h must not be nil.
 func (l *Logger) Attach(h slog.Handler) {
 	l.handler.Attach(h)
 }
 
-// Detach detaches a handler from the logger.
+// Detach removes every handler equal to h. The handler's concrete type must
+// be comparable.
 func (l *Logger) Detach(h slog.Handler) {
 	l.handler.Detach(h)
 }
@@ -130,26 +133,23 @@ var defaultLogger = newDefaultLogger()
 
 func newDefaultLogger() *Logger {
 	l := New(nil)
-	l.Attach(slog.NewTextHandler(io.Discard, &slog.HandlerOptions{Level: l.Level}))
+	l.Attach(slog.NewTextHandler(io.Discard, &slog.HandlerOptions{
+		Level: l.Level,
+	}))
 	return l
 }
 
-// Put returns a new context with the provided [Logger].
+// Put returns a child of ctx with logger l.
 func Put(ctx context.Context, l *Logger) context.Context { return loggerKey.WithValue(ctx, l) }
 
-// Get retrieves the [Logger] from the context.
-//
-// If the context has no [Logger], it returns a default [Logger] that discards all
-// messages.
+// Get returns the logger in ctx, or a logger that discards messages if none
+// is set.
 func Get(ctx context.Context) *Logger { return loggerKey.Value(ctx) }
 
-// IsDefault returns true if l is the default [Logger].
+// IsDefault reports whether l is the default [Logger].
 func IsDefault(l *Logger) bool { return l == defaultLogger }
 
-// LevelVar retrieves the [slog.LevelVar] associated with the [Logger] in the context.
-//
-// If the context has no [Logger], it returns a [slog.LevelVar] for a default
-// [Logger].
+// LevelVar returns the level variable for ctx's logger, or the default logger.
 func LevelVar(ctx context.Context) *slog.LevelVar { return loggerKey.Value(ctx).Level }
 
 // Debug logs a debug message.

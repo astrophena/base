@@ -37,7 +37,8 @@ type collector struct {
 }
 
 // Registry stores metric values. Its zero value is ready to use. Register
-// metrics before recording or exporting values.
+// metrics before recording or exporting values. Recording and exporting are
+// safe for concurrent use. A Registry must not be copied after first use.
 type Registry struct {
 	mu         sync.RWMutex
 	families   map[string]*family
@@ -59,6 +60,8 @@ func (r *Registry) Register(metrics ...Metric) error {
 // RegisterCollector adds counters and gauges read by collect on each scrape.
 // The callback reports current values through Recorder. An error fails the
 // whole scrape. The callback must not register more metrics.
+// Concurrent scrapes may call collect concurrently; it must synchronize access
+// to shared state and must not retain the Recorder after returning.
 func (r *Registry) RegisterCollector(metrics []Metric, collect func(context.Context, *Recorder) error) error {
 	if collect == nil || len(metrics) == 0 {
 		return fmt.Errorf("metrics: collector needs definitions and a callback")
@@ -306,7 +309,8 @@ func (f *family) add(key string, labels []string) *series {
 }
 
 // Recorder receives current values from a collector. A bad or duplicate value
-// makes the scrape fail. A Recorder is valid only during its collector callback.
+// makes the scrape fail. A Recorder is valid only during its collector callback;
+// its methods must not be called concurrently.
 type Recorder struct {
 	defs   map[*descriptor]bool
 	values map[*descriptor]*family

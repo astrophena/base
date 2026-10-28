@@ -21,12 +21,12 @@ import (
 
 var trustedRequestKey = ctxkey.New("web.isTrustedRequest", false)
 
-// IsTrustedRequest reports whether [TrustRequest] marked r as trusted. For a
-// trusted request, [RespondError] shows the error and stack trace in HTML.
+// IsTrustedRequest reports whether [TrustRequest] marked r for detailed errors.
 func IsTrustedRequest(r *http.Request) bool { return trustedRequestKey.Value(r.Context()) }
 
-// TrustRequest returns a copy of r marked as trusted. [RespondError] shows
-// details for trusted requests. It does not change [RespondJSONError].
+// TrustRequest returns a copy of r that lets [RespondError] show the error and
+// stack trace. Apply it after authenticating the caller. [RespondJSONError]
+// sends error text regardless of this marker.
 func TrustRequest(r *http.Request) *http.Request {
 	return r.WithContext(trustedRequestKey.WithValue(r.Context(), true))
 }
@@ -34,7 +34,7 @@ func TrustRequest(r *http.Request) *http.Request {
 // StatusErr lets an error select an HTTP status code.
 type StatusErr int
 
-// Error implements the [error] interface.
+// Error returns the HTTP status text in lowercase.
 func (se StatusErr) Error() string { return strings.ToLower(http.StatusText(int(se))) }
 
 const (
@@ -51,8 +51,8 @@ type errorResponse struct {
 	Error  string `json:"error"`
 }
 
-// RespondJSON writes response as JSON. If encoding fails, it writes HTTP 500
-// and includes the encoding error in the response.
+// RespondJSON writes response as indented JSON followed by a newline.
+// If encoding fails, it writes HTTP 500 with the encoding error in the body.
 func RespondJSON(w http.ResponseWriter, response any) { respondJSON(w, response, false) }
 
 func respondJSON(w http.ResponseWriter, response any, wroteStatus bool) {
@@ -72,29 +72,18 @@ func respondJSON(w http.ResponseWriter, response any, wroteStatus bool) {
 	w.Write([]byte("\n"))
 }
 
-// RespondError writes an HTML error page. It logs HTTP 500 errors.
+// RespondError writes an HTML error page. A [StatusErr] in err sets the status;
+// other errors use HTTP 500. HTTP 500 errors are logged. Requests marked with
+// [TrustRequest] also show the error and stack trace.
 //
-// A [StatusErr] anywhere in err sets the HTTP status. Other errors use HTTP 500.
-//
-// Trusted requests show the error and stack trace. Other requests show only
-// the status page. See [TrustRequest].
-//
-// Wrap a StatusErr to set a specific status:
-//
-//	web.RespondError(w, r, fmt.Errorf("resource %w", web.ErrNotFound))
+//	web.RespondError(w, r, fmt.Errorf("%w: resource unavailable", web.ErrNotFound))
 func RespondError(w http.ResponseWriter, r *http.Request, err error) {
 	respondError(false, w, r, err)
 }
 
-// RespondJSONError writes a JSON error response. It logs HTTP 500 errors.
-//
-// A [StatusErr] anywhere in err sets the HTTP status. Other errors use HTTP 500.
-// The JSON always includes err.Error(), even for untrusted requests. Avoid
-// passing sensitive details to this function.
-//
-// Wrap a StatusErr to set a specific status:
-//
-//	web.RespondJSONError(w, r, fmt.Errorf("resource %w", web.ErrNotFound))
+// RespondJSONError writes a JSON object with status "error" and err.Error().
+// Status selection and logging follow [RespondError]. Error text is always
+// included, so pass only details suitable for the caller.
 func RespondJSONError(w http.ResponseWriter, r *http.Request, err error) {
 	respondError(true, w, r, err)
 }
@@ -112,7 +101,10 @@ func respondError(json bool, w http.ResponseWriter, r *http.Request, err error) 
 		logger.Error(r.Context(), strings.ToLower(http.StatusText(int(se))), slog.Any("err", err))
 	}
 	if json {
-		respondJSON(w, &errorResponse{Status: "error", Error: err.Error()}, true)
+		respondJSON(w, &errorResponse{
+			Status: "error",
+			Error:  err.Error(),
+		}, true)
 		return
 	}
 
@@ -137,7 +129,6 @@ func respondError(json bool, w http.ResponseWriter, r *http.Request, err error) 
 
 	if err := layout.Component().Render(r.Context(), w); err != nil {
 		logger.Error(r.Context(), "failed to render error layout", slog.Any("err", err))
-		// Fallback, if template execution fails.
 		fmt.Fprintf(w, "%d: %s", errorPage.StatusCode, errorPage.StatusText)
 		return
 	}
@@ -148,7 +139,6 @@ func escapeForJSON(s string) string {
 	for _, ch := range s {
 		switch ch {
 		case '\\', '"', '/', '\b', '\n', '\r', '\t':
-			// Escape these characters with a backslash.
 			sb.WriteRune('\\')
 			sb.WriteRune(ch)
 		default:

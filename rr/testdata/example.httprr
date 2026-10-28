@@ -1,0 +1,10 @@
+httprr trace v1
+96 45
+GET https://example.com/greeting HTTP/1.1
+Host: example.com
+User-Agent: Go-http-client/1.1
+
+HTTP/1.1 200 OK
+Content-Length: 7
+
+Hello!

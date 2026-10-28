@@ -4,9 +4,10 @@
 
 package systemd
 
-// State represents the sd-notify state.
+// State is an sd_notify assignment, such as "READY=1".
 //
-// See https://www.freedesktop.org/software/systemd/man/latest/sd_notify.html#Well-known%20assignments for all possible values.
+// See https://www.freedesktop.org/software/systemd/man/latest/sd_notify.html#Well-known%20assignments
+// for the full list of assignments.
 type State string
 
 const (
@@ -32,12 +33,9 @@ const (
 	watchdog State = "WATCHDOG=1"
 )
 
-// Status returns a State that describes the service state.
+// Status returns a STATUS= notification with the given text.
 //
-// This is free-form and can be used for various purposes: general state feedback, fsck-like programs
-// could pass completion percentages and failing programs could pass a human-readable error message.
-//
-// See https://www.freedesktop.org/software/systemd/man/latest/sd_notify.html#STATUS=%E2%80%A6.
+//	systemd.Notify(ctx, systemd.Status("Loading configuration"))
 func Status(status string) State {
 	return State("STATUS=" + status)
 }

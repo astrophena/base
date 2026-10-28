@@ -2,12 +2,6 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-// Package rr implements HTTP record and replay, mainly for use in tests.
-//
-// [Open] creates a new [RecordReplay]. Whether it is recording or replaying
-// is controlled by the -httprecord flag, which is defined by this package
-// only in test programs (built by “go test”).
-// See the [Open] documentation for more details.
 package rr
 
 import (
@@ -35,13 +29,12 @@ func init() {
 	}
 }
 
-// A RecordReplay is an [http.RoundTripper] that can operate in two modes: record and replay.
+// RecordReplay is an HTTP transport that records requests and responses or
+// replays them from a trace. Create one with [Open].
 //
-// In record mode, the RecordReplay invokes another RoundTripper
-// and logs the (request, response) pairs to a file.
-//
-// In replay mode, the RecordReplay responds to requests by finding
-// an identical request in the log and sending the logged response.
+// Set scrubbers before making requests. Concurrent RoundTrip calls are safe
+// if the scrubbers and underlying transport are safe for concurrent use.
+// Close it after all requests finish.
 type RecordReplay struct {
 	file string            // file being read or written
 	real http.RoundTripper // real HTTP connection
@@ -54,56 +47,32 @@ type RecordReplay struct {
 	writeErr  error                       // if recording, any write error encountered
 }
 
-// ScrubReq adds new request scrubbing functions to rr.
-//
-// Before using a request as a lookup key or saving it in the record/replay log,
-// the RecordReplay calls each scrub function, in the order they were registered,
-// to canonicalize non-deterministic parts of the request and remove secrets.
-// Scrubbing only applies to a copy of the request used in the record/replay log;
-// the unmodified original request is sent to the actual server in recording mode.
-// A scrub function can assume that if req.Body is not nil, then it has type [*Body].
-//
-// Calling ScrubReq adds to the list of registered request scrubbing functions;
-// it does not replace those registered by earlier calls.
+// ScrubReq appends callbacks that edit requests used for trace lookup and
+// recording. They run in registration order on a copy; recording sends the
+// original request unchanged. A non-nil request body has type [*Body].
 func (rr *RecordReplay) ScrubReq(scrubs ...func(req *http.Request) error) {
 	rr.reqScrub = append(rr.reqScrub, scrubs...)
 }
 
-// ScrubResp adds new response scrubbing functions to rr.
+// ScrubResp appends callbacks that edit response bytes before saving them to
+// the trace. They run in registration order. During recording, the caller
+// receives the original response.
 //
-// Before using a response as a lookup key or saving it in the record/replay log,
-// the RecordReplay calls each scrub function on a byte representation of the
-// response, in the order they were registered, to canonicalize non-deterministic
-// parts of the response and remove secrets.
-//
-// Calling ScrubResp adds to the list of registered response scrubbing functions;
-// it does not replace those registered by earlier calls.
-//
-// Clients should be careful when loading the bytes into [*http.Response] using
-// [http.ReadResponse]. This function can set [http.Response].Close to true even
-// when the original response had it false. See code in go/src/net/http.Response.Write
-// and go/src/net/http.Write for more info.
+// Reading these bytes with [http.ReadResponse] may set [http.Response.Close]
+// even if it was false in the original response.
 func (rr *RecordReplay) ScrubResp(scrubs ...func(*bytes.Buffer) error) {
 	rr.respScrub = append(rr.respScrub, scrubs...)
 }
 
-// Recording reports whether the rr is in recording mode.
+// Recording reports whether rr is recording.
 func (rr *RecordReplay) Recording() bool {
 	return rr.record != nil
 }
 
-// Open opens a new record/replay log in the named file and
-// returns a [RecordReplay] backed by that file.
-//
-// By default Open expects the file to exist and contain a
-// previously-recorded log of (request, response) pairs,
-// which [RecordReplay.RoundTrip] consults to prepare its responses.
-//
-// If the command-line flag -httprecord is set to a non-empty
-// regular expression that matches file, then Open creates
-// the file as a new log. In that mode, [RecordReplay.RoundTrip]
-// makes actual HTTP requests using rt but then logs the requests and
-// responses to the file for replaying in a future run.
+// Open opens file for replay. In test binaries, a -httprecord regular
+// expression matching file starts a new recording instead, truncating the file.
+// Recording requires a non-nil rt and sends requests through it. Replay requires
+// an existing trace and ignores rt.
 func Open(file string, rt http.RoundTripper) (*RecordReplay, error) {
 	record, err := Recording(file)
 	if err != nil {
@@ -115,9 +84,8 @@ func Open(file string, rt http.RoundTripper) (*RecordReplay, error) {
 	return open(file, rt)
 }
 
-// Recording reports whether the "-httprecord" flag is set
-// for the given file.
-// It return an error if the flag is set to an invalid value.
+// Recording reports whether the -httprecord regular expression matches file.
+// An invalid expression returns an error.
 func Recording(file string) (bool, error) {
 	if *record != "" {
 		re, err := regexp.Compile(*record)
@@ -195,19 +163,15 @@ func open(file string, rt http.RoundTripper) (*RecordReplay, error) {
 	return rr, nil
 }
 
-// Client returns an http.Client using rr as its transport.
-// It is a shorthand for:
-//
-//	return &http.Client{Transport: rr}
-//
-// For more complicated uses, use rr or the [RecordReplay.RoundTrip] method directly.
+// Client returns an [http.Client] with rr as its transport.
 func (rr *RecordReplay) Client() *http.Client {
-	return &http.Client{Transport: rr}
+	return &http.Client{
+		Transport: rr,
+	}
 }
 
-// A Body is an io.ReadCloser used as an HTTP request body.
-// In a Scrubber, if req.Body != nil, then req.Body is guaranteed
-// to have type *Body, making it easy to access the body to change it.
+// Body is the in-memory request body passed to [RecordReplay.ScrubReq]
+// callbacks. Edit Data to change the body used for trace lookup and recording.
 type Body struct {
 	Data       []byte
 	ReadOffset int
@@ -228,15 +192,8 @@ func (b *Body) Close() error {
 	return nil
 }
 
-// RoundTrip implements [http.RoundTripper].
-//
-// If rr has been opened in record mode, RoundTrip passes the requests on to
-// the RoundTripper specified in the call to [Open] and then logs the
-// (request, response) pair to the underlying file.
-//
-// If rr has been opened in replay mode, RoundTrip looks up the request in the log
-// and then responds with the previously logged response.
-// If the log does not contain req, RoundTrip returns an error.
+// RoundTrip records req using the transport passed to [Open], or replays its
+// matching response. A request missing from the trace returns an error.
 func (rr *RecordReplay) RoundTrip(req *http.Request) (*http.Response, error) {
 	reqWire, err := rr.reqWire(req)
 	if err != nil {
@@ -283,8 +240,12 @@ func (rr *RecordReplay) reqWire(req *http.Request) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		req.Body = &Body{Data: body}
-		rkey.Body = &Body{Data: bytes.Clone(body)}
+		req.Body = &Body{
+			Data: body,
+		}
+		rkey.Body = &Body{
+			Data: bytes.Clone(body),
+		}
 	}
 
 	// Canonicalize and scrub request key.
@@ -376,8 +337,8 @@ func (rr *RecordReplay) writeLog(reqWire, respWire string) error {
 	return nil
 }
 
-// Close closes the RecordReplay.
-// It is a no-op in replay mode.
+// Close closes the recording file and returns any earlier write error or close
+// error. Call it after all requests finish. It is a no-op in replay mode.
 func (rr *RecordReplay) Close() error {
 	if rr.writeErr != nil {
 		return rr.writeErr

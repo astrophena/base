@@ -2,7 +2,7 @@
 // Use of this source code is governed by the ISC
 // license that can be found in the LICENSE.md file.
 
-// Package filelock provides non-blocking advisory file locks.
+// Package filelock acquires advisory file locks without waiting.
 package filelock
 
 import (
@@ -14,8 +14,13 @@ import (
 // ErrLocked means the lock is already held.
 var ErrLocked = errors.New("file is locked")
 
-// Acquire locks path exclusively without waiting. Close the returned file to
-// release the lock. The file remains on disk after it is closed.
+// Acquire acquires an exclusive advisory lock on path without waiting.
+// It creates a missing file with mode 0644 and returns [ErrLocked] if the lock
+// is already held. Other filesystem errors are returned unchanged.
+//
+// Close the returned file to release the lock. The file remains on disk;
+// do not remove it while other callers may still be using it.
+// All callers must cooperate by locking the same file.
 func Acquire(path string) (*os.File, error) {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
 	if err != nil {
@@ -34,6 +39,7 @@ func Acquire(path string) (*os.File, error) {
 
 // IsLocked reports whether another file descriptor holds a lock on path.
 // A missing or unreadable file is treated as unlocked.
+// The result is a snapshot; use [Acquire] to claim a lock.
 func IsLocked(path string) bool {
 	f, err := os.Open(path)
 	if err != nil {

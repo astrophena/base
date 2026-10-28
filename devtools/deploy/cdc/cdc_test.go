@@ -26,7 +26,13 @@ func TestSplitSmallFile(t *testing.T) {
 
 	testutil.AssertEqual(t, file.Size, int64(len(data)))
 	testutil.AssertEqual(t, file.SHA256, wantHash)
-	testutil.AssertEqual(t, file.Chunks, []Chunk{{Index: 0, Size: int64(len(data)), SHA256: wantHash}})
+	testutil.AssertEqual(t, file.Chunks, []Chunk{
+		{
+			Index:  0,
+			Size:   int64(len(data)),
+			SHA256: wantHash,
+		},
+	})
 }
 
 func TestDefaultChunkingValidates(t *testing.T) {

@@ -11,16 +11,20 @@ import (
 	"go.astrophena.name/base/version"
 )
 
+// DebugKV is a named value displayed in a debug page.
 type DebugKV struct {
 	K string
 	V any
 }
 
+// DebugLink is a URL and its description in a debug page.
 type DebugLink struct {
 	URL  string
 	Desc string
 }
 
+// DebugData holds the contents of the debug page. MenuItems contains trusted
+// HTML rendered without escaping. Stylesheet is a path without a leading slash.
 type DebugData struct {
 	CmdName    string
 	Version    version.Info
@@ -30,6 +34,7 @@ type DebugData struct {
 	Stylesheet string
 }
 
+// Debug returns a complete HTML document displaying d.
 templ Debug(d DebugData) {
 	<!DOCTYPE html>
 	<html lang="en">

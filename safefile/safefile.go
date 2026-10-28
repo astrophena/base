@@ -2,7 +2,7 @@
 // Use of this source code is governed by the ISC
 // license that can be found in the LICENSE.md file.
 
-// Package safefile provides atomic file writing with backups.
+// Package safefile writes files and keeps backups of previous contents.
 package safefile
 
 import (
@@ -21,11 +21,16 @@ const (
 	maxBackups       = 10
 )
 
-// WriteFile writes data to a file safely and atomically.
+// WriteFile writes data to name with permissions perm and keeps the
+// previous contents as a timestamped backup. The parent directory must exist.
 //
-// If the target file exists, it is backed up with a timestamped ".bak" extension
-// before the atomic write completes. Up to 10 of the most recent backups are
-// maintained, and older backups are removed.
+// Backups are named name.<UTC timestamp>.bak, with timestamps in the form
+// YYYYMMDDhhmmss and an optional fractional second. WriteFile keeps the ten
+// newest backups. A cleanup error can be returned after the new file is installed.
+//
+// The destination may briefly be absent during replacement. If replacement
+// fails, WriteFile tries to restore the backup and reports a failed restoration.
+// It does not call Sync. Callers must serialize writes to the same path.
 func WriteFile(name string, data []byte, perm fs.FileMode) (err error) {
 	// Create a temporary file in the same directory to ensure that it's on the
 	// same filesystem, which is a requirement for an atomic os.Rename.

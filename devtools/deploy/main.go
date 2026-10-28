@@ -175,7 +175,9 @@ func (a *app) runArtifactDeployment(ctx context.Context) error {
 	}
 	signature := ed25519.Sign(privateKey, manifestBytes)
 
-	client := &http.Client{Timeout: 30 * time.Minute}
+	client := &http.Client{
+		Timeout: 30 * time.Minute,
+	}
 	createResp, err := request.Make[artifactUploadResponse](ctx, request.Params{
 		Method: http.MethodPost,
 		URL:    artifactUploadURL(a.serverURL, target),
@@ -332,7 +334,10 @@ func artifactManifestForFile(ctx context.Context, filePath, name, uploadMode str
 
 	buf := make([]byte, chunkBytes)
 	hash := sha256.New()
-	file := artifactManifestFile{Path: name, Size: info.Size()}
+	file := artifactManifestFile{
+		Path: name,
+		Size: info.Size(),
+	}
 	for index := 0; ; index++ {
 		n, readErr := io.ReadFull(f, buf)
 		if readErr != nil && !errors.Is(readErr, io.ErrUnexpectedEOF) && !errors.Is(readErr, io.EOF) {
@@ -515,7 +520,10 @@ func useNetworkProgress(client *http.Client, onProgress func()) {
 		if err != nil {
 			return nil, err
 		}
-		return progressConn{Conn: conn, onProgress: onProgress}, nil
+		return progressConn{
+			Conn:       conn,
+			onProgress: onProgress,
+		}, nil
 	}
 	if t.DialTLSContext != nil {
 		dialTLSContext := t.DialTLSContext
@@ -524,7 +532,10 @@ func useNetworkProgress(client *http.Client, onProgress func()) {
 			if err != nil {
 				return nil, err
 			}
-			return progressConn{Conn: conn, onProgress: onProgress}, nil
+			return progressConn{
+				Conn:       conn,
+				onProgress: onProgress,
+			}, nil
 		}
 	}
 	client.Transport = t

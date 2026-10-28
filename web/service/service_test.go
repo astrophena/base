@@ -29,7 +29,9 @@ func TestRun_Panic(t *testing.T) {
 
 func TestAdapter_IdleExit(t *testing.T) {
 	a := &adapter{
-		svc:             &runnerOnlyService{hasRunner: true},
+		svc: &runnerOnlyService{
+			hasRunner: true,
+		},
 		exitIdleTime:    100 * time.Millisecond,
 		monitorInterval: 50 * time.Millisecond,
 	}
@@ -63,7 +65,10 @@ func (s *testService) IsActive() bool {
 
 func TestAdapter_IsActive(t *testing.T) {
 	a := &adapter{
-		svc:             &runnerOnlyService{hasRunner: true, isActive: true},
+		svc: &runnerOnlyService{
+			hasRunner: true,
+			isActive:  true,
+		},
 		exitIdleTime:    100 * time.Millisecond,
 		monitorInterval: 50 * time.Millisecond,
 	}
@@ -119,7 +124,9 @@ func (s *testService) PublicEndpoint(ctx context.Context) (*EndpointConfig, erro
 	if s.startupWG != nil {
 		s.startupWG.Done()
 	}
-	return &EndpointConfig{Mux: http.NewServeMux()}, nil
+	return &EndpointConfig{
+		Mux: http.NewServeMux(),
+	}, nil
 }
 
 func (s *testService) AdminEndpoint(ctx context.Context) (*EndpointConfig, error) {
@@ -132,7 +139,9 @@ func (s *testService) AdminEndpoint(ctx context.Context) (*EndpointConfig, error
 	if s.startupWG != nil {
 		s.startupWG.Done()
 	}
-	return &EndpointConfig{Mux: http.NewServeMux()}, nil
+	return &EndpointConfig{
+		Mux: http.NewServeMux(),
+	}, nil
 }
 
 func (s *testService) Run(ctx context.Context) error {
@@ -181,7 +190,9 @@ func TestAdapter(t *testing.T) {
 			wantReady:     1,
 		},
 		"runner only": {
-			svc:       &runnerOnlyService{hasRunner: true},
+			svc: &runnerOnlyService{
+				hasRunner: true,
+			},
 			wantReady: 0,
 		},
 		"stateful service": {
@@ -207,24 +218,35 @@ func TestAdapter(t *testing.T) {
 			wantReady:     2,
 		},
 		"public endpoint config error": {
-			svc:      &publicOnlyService{hasPublic: true, publicErr: errors.New("boom")},
+			svc: &publicOnlyService{
+				hasPublic: true,
+				publicErr: errors.New("boom"),
+			},
 			wantAddr: true,
 			runErr:   "configuring public endpoint: boom",
 		},
 		"admin endpoint config error": {
-			svc:           &adminOnlyService{hasAdmin: true, adminErr: errors.New("boom")},
+			svc: &adminOnlyService{
+				hasAdmin: true,
+				adminErr: errors.New("boom"),
+			},
 			wantAdminAddr: true,
 			runErr:        "configuring admin endpoint: boom",
 		},
 		"runner error": {
-			svc:    &runnerOnlyService{hasRunner: true, runnerErr: errors.New("boom")},
+			svc: &runnerOnlyService{
+				hasRunner: true,
+				runnerErr: errors.New("boom"),
+			},
 			runErr: "boom",
 		},
 	}
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			a := &adapter{svc: tc.svc}
+			a := &adapter{
+				svc: tc.svc,
+			}
 			fs := flag.NewFlagSet("test", flag.ContinueOnError)
 			a.Flags(fs)
 
@@ -279,7 +301,6 @@ func TestAdapter(t *testing.T) {
 				}()
 				select {
 				case <-readyCh:
-					// all good
 				case <-time.After(3 * time.Second):
 					t.Fatal("timed out waiting for servers to start")
 				}

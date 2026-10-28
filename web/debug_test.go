@@ -141,9 +141,18 @@ func TestDebuggerDiscovery(t *testing.T) {
 
 	// Check that links are present.
 	wantLinks := []link{
-		{URL: "/debug/pprof/", Desc: "pprof"},
-		{URL: "/debug/gc", Desc: "Force GC"},
-		{URL: "/custom/path", Desc: "My Custom Link"},
+		{
+			URL:  "/debug/pprof/",
+			Desc: "pprof",
+		},
+		{
+			URL:  "/debug/gc",
+			Desc: "Force GC",
+		},
+		{
+			URL:  "/custom/path",
+			Desc: "My Custom Link",
+		},
 	}
 
 	for _, want := range wantLinks {
@@ -208,7 +217,10 @@ func getDebug(t *testing.T, mux *http.ServeMux) string {
 func TestLinkItemToHTMLEscapesTarget(t *testing.T) {
 	t.Parallel()
 
-	item := LinkItem{Name: "name", Target: `" onclick="alert(1)`}
+	item := LinkItem{
+		Name:   "name",
+		Target: `" onclick="alert(1)`,
+	}
 	h := item.ToHTML()
 	body := string(h)
 	if !strings.Contains(body, "&#34; onclick=&#34;alert(1)") {

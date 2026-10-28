@@ -297,7 +297,9 @@ func TestErrors(t *testing.T) {
 	}
 
 	// error during RoundTrip
-	rr, err = create(makeTmpFile(), errTransport{errors.New("TRANSPORT ERROR")})
+	rr, err = create(makeTmpFile(), errTransport{
+		errors.New("TRANSPORT ERROR"),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +323,9 @@ func TestErrors(t *testing.T) {
 	rr.Close()
 }
 
-type errTransport struct{ err error }
+type errTransport struct {
+	err error
+}
 
 func (e errTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return nil, e.err

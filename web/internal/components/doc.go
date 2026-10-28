@@ -5,5 +5,9 @@
 //go:generate go tool templ fmt .
 //go:generate go tool templ generate -include-version=false
 
-// Package components provides templ components that are used by the web package.
+// Package components renders HTML error and debug pages.
+//
+// Edit the .templ sources, then regenerate their Go files from the module root:
+//
+//	$ go generate ./web/internal/components
 package components

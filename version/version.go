@@ -2,7 +2,7 @@
 // Use of this source code is governed by the ISC
 // license that can be found in the LICENSE.md file.
 
-// Package version provides the version and build information.
+// Package version reads version and build details from the running program.
 package version
 
 import (
@@ -16,18 +16,29 @@ import (
 
 // Info is the version and build information of the current binary.
 type Info struct {
-	Name       string `json:"name"`        // name of the program
-	Version    string `json:"version"`     // BuildInfo's module version
-	Commit     string `json:"commit"`      // BuildInfo's vcs.revision
-	BuiltAt    string `json:"built_at"`    // BuildInfo's vcs.date
-	Dirty      bool   `json:"dirty"`       // BuildInfo's vcs.modified
-	Go         string `json:"go"`          // runtime.Version()
-	OS         string `json:"os"`          // runtime.GOOS
-	Arch       string `json:"arch"`        // runtime.GOARCH
-	ModuleName string `json:"module_name"` // set for go.astrophena.name/* and go.home.astrophena.name/* repos
+	// Name is the command name derived from the build import path.
+	Name string `json:"name"`
+	// Version is the main module version, "git" for a local VCS build, or empty.
+	Version string `json:"version"`
+	// Commit is the VCS revision, shortened to eight characters by Version.
+	Commit string `json:"commit"`
+	// BuiltAt is the VCS commit time recorded in vcs.time.
+	BuiltAt string `json:"built_at"`
+	// Dirty reports uncommitted VCS changes when the binary was built.
+	Dirty bool `json:"dirty"`
+	// Go is BuildInfo.GoVersion with its leading "go" removed.
+	Go string `json:"go"`
+	// OS is the build's target operating system.
+	OS string `json:"os"`
+	// Arch is the build's target architecture.
+	Arch string `json:"arch"`
+	// ModuleName identifies go.astrophena.name/* and go.home.astrophena.name/* repos.
+	ModuleName string `json:"module_name"`
 }
 
-// String implements the [fmt.Stringer] interface.
+// String formats the build information for display, ending with a newline.
+// A "git" version with a commit is formatted as "git-<commit>", followed by
+// "-dirty" if Dirty is true.
 func (i Info) String() string {
 	var sb strings.Builder
 
@@ -63,14 +74,17 @@ func (i Info) String() string {
 	return strings.TrimSpace(sb.String()) + "\n"
 }
 
-// CmdName returns the base name of the current binary.
+// CmdName returns the command name from its build import path. In tests, it
+// uses the executable name if the build path gives no name.
 func CmdName() string { return info().Name }
 
-// Version returns the version and build information of the current binary.
+// Version returns the running binary's cached build information. Local module
+// builds use "git" as the version when VCS information is present, or an empty
+// version when it is absent. Version panics if the binary has no build information.
 func Version() Info { return info() }
 
-// UserAgent returns a user agent string by combining the version information
-// and a special URL leading to bot information page.
+// UserAgent returns "name/version (+https://astrophena.name/bleep-bloop)".
+// For a development build with a VCS revision, version is the shortened commit.
 func UserAgent() string { return userAgent(Version()) }
 
 func userAgent(i Info) string {
@@ -95,7 +109,9 @@ func loadInfo(buildinfo func() (*debug.BuildInfo, bool)) Info {
 		panic("build info is absent from binary; make sure you build it with module support")
 	}
 
-	i := &Info{Go: strings.TrimPrefix(bi.GoVersion, "go")}
+	i := &Info{
+		Go: strings.TrimPrefix(bi.GoVersion, "go"),
+	}
 
 	i.Version = bi.Main.Version
 	if i.Version == "(devel)" {

@@ -280,8 +280,10 @@ func TestPager(t *testing.T) {
 		}
 		ctx := cli.WithEnv(context.Background(), env)
 
-		var stderrBytes []byte
-		var wg sync.WaitGroup
+		var (
+			stderrBytes []byte
+			wg          sync.WaitGroup
+		)
 		wg.Go(func() {
 			stderrBytes, _ = io.ReadAll(r)
 		})

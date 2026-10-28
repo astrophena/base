@@ -2,26 +2,6 @@
 // Use of this source code is governed by the ISC
 // license that can be found in the LICENSE.md file.
 
-// Package tgmarkup converts a subset of Markdown to Telegram message text and
-// entities.
-//
-// It supports paragraphs, headings, tight lists, block quotes, fenced and
-// indented code blocks, and thematic breaks. Headings become bold text, list
-// items become bullets, and thematic breaks become a horizontal bar.
-//
-// Inline formatting includes emphasis, strong emphasis, strikethrough,
-// code, links, and automatic links. Soft and hard line breaks become newlines.
-//
-// For example:
-//
-//	# Update
-//
-//	**Ready** to [read](https://example.com).
-//
-//	- First item
-//	- Second item
-//
-//	> A short note.
 package tgmarkup
 
 import (
@@ -39,7 +19,8 @@ type Message struct {
 	Entities []Entity `json:"entities,omitempty" starlark:"entities"`
 }
 
-// Type identifies a Telegram message entity type.
+// Type names a Telegram message entity type. Some values describe formatting
+// that [FromMarkdown] does not produce.
 type Type string
 
 // Telegram message entity types.
@@ -71,9 +52,9 @@ const (
 // See https://core.telegram.org/bots/api#messageentity.
 type Entity struct {
 	Type Type `json:"type" starlark:"type"`
-	// Offset in UTF-16 code units to the start of the entity.
+	// Offset is the start of the entity in UTF-16 code units.
 	Offset int `json:"offset" starlark:"offset"`
-	// Length of the entity in UTF-16 code units.
+	// Length is the length of the entity in UTF-16 code units.
 	Length int `json:"length" starlark:"length"`
 	// URL is the target of a TextLink entity.
 	URL string `json:"url,omitempty" starlark:"url"`
@@ -90,8 +71,13 @@ var markdownParser = &markdown.Parser{
 	SmartQuote:         true,
 }
 
-// FromMarkdown converts Markdown text to a [Message]. Entity offsets and
-// lengths are measured in UTF-16 code units.
+// FromMarkdown converts Markdown text to a [Message].
+//
+// It supports paragraphs, headings, tight lists, block quotes, code blocks,
+// and thematic breaks. Headings become bold, lists use bullets, and thematic
+// breaks become a horizontal bar. Inline formatting includes emphasis, strong
+// emphasis, strikethrough, code, links, and automatic links.
+// Soft and hard line breaks become newlines.
 func FromMarkdown(source string) Message {
 	document := markdownParser.Parse(source)
 
@@ -110,8 +96,7 @@ func FromMarkdown(source string) Message {
 	}
 }
 
-// Escape returns text that Markdown parses literally. Use it when inserting
-// untrusted or otherwise plain text into a Markdown message.
+// Escape quotes Markdown punctuation so text is rendered literally.
 func Escape(text string) string {
 	const punctuation = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
 	var escaped strings.Builder

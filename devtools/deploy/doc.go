@@ -3,11 +3,13 @@
 // license that can be found in the LICENSE.md file.
 
 /*
-Deploy sends site, service, and artifact releases to deployd.
+Deploy uploads site, service, and artifact releases to deployd.
 
-# Usage
+Add the tool to your module:
 
-Upload a site or service archive:
+	$ go get -tool go.astrophena.name/base/devtools/deploy
+
+Upload a site or service archive from GitHub Actions:
 
 	$ go tool deploy -type site astrophena.name archive.tar.gz
 	$ go tool deploy -type service payday archive.tar.gz

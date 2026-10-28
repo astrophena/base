@@ -18,7 +18,9 @@ import (
 	"go.astrophena.name/base/logger"
 )
 
-// Notify sends a message to systemd using the sd_notify protocol.
+// Notify sends state to the sd_notify socket named by NOTIFY_SOCKET, read
+// through [cli.GetEnv]. It does nothing when the variable is unset. Delivery
+// errors are logged through ctx's logger rather than returned.
 //
 // See https://www.freedesktop.org/software/systemd/man/sd_notify.html.
 func Notify(ctx context.Context, state State) {
@@ -45,9 +47,10 @@ func Notify(ctx context.Context, state State) {
 
 var watchdogStarted atomic.Bool
 
-// Watchdog starts a systemd watchdog timer in a separate goroutine that is stopped when the context is canceled.
-//
-// When the watchdog is not enabled for the service, it does nothing.
+// Watchdog sends notifications every WATCHDOG_USEC/2 in a goroutine.
+// It reads WATCHDOG_USEC through [cli.GetEnv] and stops when ctx is canceled.
+// Call it once during startup. A missing, invalid, or nonpositive interval
+// disables the watchdog; later calls have no effect.
 func Watchdog(ctx context.Context) {
 	// Don't start the watchdog if it's already started.
 	if watchdogStarted.Load() {

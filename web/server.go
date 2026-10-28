@@ -36,12 +36,16 @@ var (
 	connNetworkContextKey = ctxkey.New("web.connNetwork", "tcp")
 )
 
-// Server serves requests from Mux with logging, security headers, and static
-// files. Mux must be set before using the server. Successful GET /debug/metrics
-// requests log at debug level; other request completions log at info level.
+// Server serves Mux with request logging, security headers, CSRF protection,
+// and static files.
 //
-// Configure Server before calling [Server.StaticHashName], [Server.ServeHTTP],
-// or [Server.ListenAndServe]. Do not change its fields afterward.
+// Set Mux and configure the fields before calling [Server.StaticHashName],
+// [Server.ServeHTTP], or [Server.ListenAndServe]. Treat the fields as read-only
+// afterward.
+//
+// Request contexts carry a [logger.Logger] with request fields and a generated
+// request ID. Successful GET /debug/metrics requests log at debug level;
+// other request completions log at info level.
 type Server struct {
 	// Mux handles application routes. It must not be nil. Server adds /static/
 	// and, when Debuggable is true, /debug/ routes to it.
@@ -49,11 +53,14 @@ type Server struct {
 	// Debuggable adds /debug/ routes, including pprof and a force-GC handler.
 	// Expose these routes only through a protected endpoint.
 	Debuggable bool
-	// Middleware wraps all requests, including static and debug routes.
+	// Middleware wraps all requests, including static and debug routes. The
+	// first entry is outermost. Request logging and security headers wrap it;
+	// panic recovery and CSRF protection run inside it.
 	Middleware []Middleware
 	// Addr selects a listener: "host:port" for TCP, an absolute path for a
 	// Unix socket, or "sd-socket:<name>" for a systemd socket. In the last
 	// form, name must match a name in LISTEN_FDNAMES.
+	// New Unix sockets use mode 0666; restrict access through the parent directory.
 	Addr string
 	// Ready is called after the listener is opened.
 	Ready func()
@@ -62,25 +69,27 @@ type Server struct {
 	// names.
 	StaticFS fs.FS
 	// CrossOriginProtection handles CSRF checks. A new default instance is used
-	// when this field is nil.
+	// when this field is nil. Server replaces its deny handler with an HTML
+	// ErrForbidden response through RespondError.
 	CrossOriginProtection *http.CrossOriginProtection
-	// CSP selects a Content Security Policy by request. Requests with no
-	// matching policy use the default policy.
+	// CSP selects a Content Security Policy by route. The default limits sources
+	// to the same origin and forbids framing. A matching policy replaces it;
+	// a matching empty policy omits the header.
 	CSP *CSPMux
 	// NotifySystemd sends ready and stopping notifications and runs the
 	// systemd watchdog when configured.
 	NotifySystemd bool
-	// TrustedProxies lists TCP proxy ranges allowed to set X-Forwarded-For.
+	// TrustedProxies lists immediate TCP peers whose X-Forwarded-For header
+	// supplies the logged client IP. The first valid address in the header is used.
 	// Nil trusts 127.0.0.0/8; an empty non-nil slice trusts no TCP proxies.
-	// Requests over Unix sockets always trust X-Forwarded-For.
+	// Unix socket requests always trust the header. This controls logging only.
 	TrustedProxies []netip.Prefix
 	// MetricsEndpoint labels this server's HTTP metrics. It defaults to "server".
 	MetricsEndpoint string
 
 	handler syncx.Lazy[*handler]
 
-	// listenerNetwork stores the accepted listener network (e.g. "tcp", "unix").
-	// It is set when ListenAndServe starts.
+	// listenerNetwork is set by ListenAndServe to recognize Unix socket requests.
 	listenerNetwork string
 }
 
@@ -100,6 +109,7 @@ var (
 	errListen = errors.New("failed to listen")
 )
 
+// Middleware wraps an HTTP handler. See [Server.Middleware] for application order.
 type Middleware func(http.Handler) http.Handler
 
 // statusRecorder captures the HTTP status code and response size.
@@ -110,8 +120,8 @@ type statusRecorder struct {
 	onHijack func(net.Conn) net.Conn
 }
 
-// WriteHeader captures the status code before writing it to the underlying
-// ResponseWriter.
+// WriteHeader records a final status or a protocol switch. Other informational
+// responses leave the recorded status unchanged.
 func (r *statusRecorder) WriteHeader(status int) {
 	if status == http.StatusSwitchingProtocols || status >= 200 {
 		r.status = status
@@ -130,14 +140,14 @@ func (r *statusRecorder) Write(b []byte) (int, error) {
 	return size, err
 }
 
-// Flush implements the [http.Flusher] interface.
+// Flush forwards to the underlying writer when it supports [http.Flusher].
 func (r *statusRecorder) Flush() {
 	if flusher, ok := r.ResponseWriter.(http.Flusher); ok {
 		flusher.Flush()
 	}
 }
 
-// Hijack implements the [http.Hijacker] interface.
+// Hijack transfers the connection to the caller and records request completion.
 func (r *statusRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	if hijacker, ok := r.ResponseWriter.(http.Hijacker); ok {
 		conn, rw, err := hijacker.Hijack()
@@ -192,7 +202,9 @@ func (s *Server) logRequest(next http.Handler) http.Handler {
 		mw := metrics.Get(ctx)
 		mw.Adjust(inFlight, 1, endpoint, method, route)
 
-		recorder := &statusRecorder{ResponseWriter: w}
+		recorder := &statusRecorder{
+			ResponseWriter: w,
+		}
 		completed := false
 		complete := func() {
 			if completed {
@@ -220,10 +232,13 @@ func (s *Server) logRequest(next http.Handler) http.Handler {
 			mw.Add(connectionsHijacked, 1, endpoint)
 			mw.Adjust(hijackedOpen, 1, endpoint)
 			start := time.Now()
-			return &trackedConn{Conn: conn, onClose: func() {
-				mw.Adjust(hijackedOpen, -1, endpoint)
-				mw.Observe(hijackedDuration, time.Since(start).Seconds(), endpoint, method, route)
-			}}
+			return &trackedConn{
+				Conn: conn,
+				onClose: func() {
+					mw.Adjust(hijackedOpen, -1, endpoint)
+					mw.Observe(hijackedDuration, time.Since(start).Seconds(), endpoint, method, route)
+				},
+			}
 		}
 		defer complete()
 		next.ServeHTTP(recorder, r)
@@ -291,7 +306,7 @@ func (s *Server) isTrustedForwardedSource(r *http.Request, hasAddr bool, addr ne
 func (s *Server) setHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Referer-Policy", "same-origin")
+		w.Header().Set("Referrer-Policy", "same-origin")
 
 		var policy CSP
 		if s.CSP != nil {
@@ -355,10 +370,10 @@ func (s *Server) initHandler() *handler {
 		RespondError(w, r, fmt.Errorf("%w: CSRF protection failed", ErrForbidden))
 	}))
 
-	// Apply middleware.
 	h.handler = h.csrf.Handler(s.Mux)
 	mws := append([]Middleware{s.logRequest, s.setHeaders}, s.Middleware...)
-	mws = append(mws, s.recoverPanic) // always should be the last one
+	// Recover panics from CSRF checks and mux handlers.
+	mws = append(mws, s.recoverPanic)
 	for _, middleware := range slices.Backward(mws) {
 		h.handler = middleware(h.handler)
 	}
@@ -366,8 +381,10 @@ func (s *Server) initHandler() *handler {
 	return h
 }
 
-// StaticHashName returns the hashed path for a static file. Pass a path
-// such as "static/css/main.css". If the file cannot be read, it returns name.
+// StaticHashName returns a content-hashed path for a static file. Pass a path
+// such as "static/css/main.css" and prefix the result with "/" for a URL.
+// If the file cannot be read, it returns name. Results are cached; keep files
+// unchanged after their first lookup.
 func (s *Server) StaticHashName(name string) string {
 	return s.handler.Get(s.initHandler).static.HashName(name)
 }
@@ -385,11 +402,15 @@ func StaticHashName(ctx context.Context, name string) string {
 	return s.StaticHashName(name)
 }
 
-// ListenAndServe starts the HTTP server. Canceling ctx stops HTTP serving.
+// ListenAndServe starts the HTTP server at [Server.Addr]. Canceling ctx stops
+// accepting requests and allows up to 30 seconds for HTTP shutdown. It returns
+// nil after a clean shutdown, or an error if listening, serving, or shutdown fails.
 // A handler owns any connection it hijacks and must close it itself.
 func (s *Server) ListenAndServe(ctx context.Context) error {
-	var l net.Listener
-	var err error
+	var (
+		l   net.Listener
+		err error
+	)
 
 	if after, ok := strings.CutPrefix(s.Addr, "sd-socket:"); ok {
 		name := after

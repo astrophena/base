@@ -88,8 +88,10 @@ func TestFS_ReadDir(t *testing.T) {
 		wantFiles []string
 	}{
 		{
-			name:      "",
-			args:      args{"."},
+			name: "",
+			args: args{
+				".",
+			},
 			fsys:      fsys,
 			wantFiles: []string{"file1", "file2"},
 		},

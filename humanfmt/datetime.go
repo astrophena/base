@@ -16,6 +16,7 @@ import (
 // %e, %F, %G, %h, %H, %I, %j, %m, %M, %n, %p, %P, %r, %R, %s, %S, %t,
 // %T, %u, %V, %w, %x, %X, %y, %Y, %z, %:z, and %Z. Text and unsupported
 // directives are copied unchanged.
+// Names are in English; UTC offsets and zone names use t's location.
 func DateTime(t time.Time, format string) string {
 	var result strings.Builder
 	result.Grow(len(format) + 16)

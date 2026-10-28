@@ -102,8 +102,8 @@ func (p CSP) compute() string {
 	return strings.Join(directives, "; ")
 }
 
-// Finalize returns a copy with its header value cached. Call it after setting
-// the policy fields. [CSPMux.Handle] calls Finalize for you.
+// Finalize returns a copy with its header value cached. Call it again after
+// changing fields. [CSPMux.Handle] calls Finalize for you.
 func (p CSP) Finalize() CSP {
 	s := p.compute()
 	p.str = &s
@@ -111,7 +111,7 @@ func (p CSP) Finalize() CSP {
 }
 
 // CSPMux selects a Content Security Policy using [http.ServeMux] patterns.
-// Create one with [NewCSPMux].
+// Create one with [NewCSPMux]. Its methods are safe for concurrent use.
 type CSPMux struct {
 	mu  sync.RWMutex
 	mux *http.ServeMux
@@ -136,7 +136,6 @@ func (mux *CSPMux) Handle(pattern string, policy CSP) {
 		panic("web: multiple registrations for " + pattern)
 	}
 
-	// Use a dummy handler. We only care about the pattern matching.
 	mux.mux.Handle(pattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	mux.m[pattern] = policy.Finalize()
 }
@@ -147,7 +146,6 @@ func (mux *CSPMux) PolicyFor(r *http.Request) (CSP, bool) {
 	mux.mu.RLock()
 	defer mux.mu.RUnlock()
 
-	// Find the matching pattern using the internal ServeMux.
 	_, pattern := mux.mux.Handler(r)
 	if policy, ok := mux.m[pattern]; ok {
 		return policy, true

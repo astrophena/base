@@ -17,12 +17,30 @@ type relativeUnit struct {
 }
 
 var relativeUnits = [...]relativeUnit{
-	{duration: 365 * 24 * time.Hour, name: "year"},
-	{duration: 30 * 24 * time.Hour, name: "month"},
-	{duration: 24 * time.Hour, name: "day"},
-	{duration: time.Hour, name: "hour"},
-	{duration: time.Minute, name: "minute"},
-	{duration: time.Second, name: "second"},
+	{
+		duration: 365 * 24 * time.Hour,
+		name:     "year",
+	},
+	{
+		duration: 30 * 24 * time.Hour,
+		name:     "month",
+	},
+	{
+		duration: 24 * time.Hour,
+		name:     "day",
+	},
+	{
+		duration: time.Hour,
+		name:     "hour",
+	},
+	{
+		duration: time.Minute,
+		name:     "minute",
+	},
+	{
+		duration: time.Second,
+		name:     "second",
+	},
 }
 
 // RelativeTime describes t in relation to now using the largest whole unit.

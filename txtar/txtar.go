@@ -2,33 +2,6 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE.md file.
 
-// Package txtar implements a trivial text-based file archive format.
-//
-// The goals for the format are:
-//
-//   - be trivial enough to create and edit by hand.
-//   - be able to store trees of text files describing go command test cases.
-//   - diff nicely in git history and code reviews.
-//
-// Non-goals include being a completely general archive format,
-// storing binary data, storing file modes, storing special files like
-// symbolic links, and so on.
-//
-// # Txtar format
-//
-// A txtar archive is zero or more comment lines and then a sequence of file entries.
-// Each file entry begins with a file marker line of the form "-- FILENAME --"
-// and is followed by zero or more file content lines making up the file data.
-// The comment or file content ends at the next file marker line.
-// The file marker line must begin with the three-byte sequence "-- "
-// and end with the three-byte sequence " --", but the enclosed
-// file name can be surrounding by additional white space,
-// all of which is stripped.
-//
-// If the txtar file is missing a trailing newline on the final line,
-// parsers should consider a final newline to be present anyway.
-//
-// There are no possible syntax errors in a txtar archive.
 package txtar
 
 import (
@@ -41,22 +14,21 @@ import (
 	"strings"
 )
 
-// An Archive is a collection of files.
+// Archive holds an optional comment followed by named files.
 type Archive struct {
 	Comment []byte
 	Files   []File
 }
 
-// A File is a single file in an archive.
+// File is a named text file in an archive.
 type File struct {
 	Name string // name of file ("foo/bar.txt")
 	Data []byte // text content of file
 }
 
-// Format returns the serialized form of an Archive.
-// It is assumed that the Archive data structure is well-formed:
-// a.Comment and all a.File[i].Data contain no file marker lines,
-// and all a.File[i].Name is non-empty.
+// Format returns a as a text archive, adding missing final newlines to
+// nonempty comments and file contents. File names must be nonempty, and
+// comments and contents must not contain file marker lines.
 func Format(a *Archive) []byte {
 	var buf bytes.Buffer
 	buf.Write(fixNL(a.Comment))
@@ -76,14 +48,21 @@ func ParseFile(file string) (*Archive, error) {
 	return Parse(data), nil
 }
 
-// Parse parses the serialized form of an Archive.
-// The returned Archive holds slices of data.
+// Parse reads a text archive from data. The result may share data's backing
+// array, so keep data unchanged while using the archive.
+//
+// File markers start with "-- " and end with " --". Surrounding whitespace
+// in file names is stripped. Other text is comment or file content;
+// parsing cannot produce a syntax error. A missing final newline is added.
 func Parse(data []byte) *Archive {
 	a := new(Archive)
 	var name string
 	a.Comment, name, data = findFileMarker(data)
 	for name != "" {
-		f := File{name, nil}
+		f := File{
+			name,
+			nil,
+		}
 		f.Data, name, data = findFileMarker(data)
 		a.Files = append(a.Files, f)
 	}
@@ -142,7 +121,11 @@ func fixNL(data []byte) []byte {
 	return d
 }
 
-// Extract extracts an archive to dir.
+// Extract writes the archive to the existing directory dir. New parent
+// directories use mode 0755 and new files use 0644, subject to the process umask.
+// Existing files are truncated and keep their modes. Paths stay within dir
+// through [os.Root]. Extract stops at the first error, leaving earlier writes
+// in place.
 func Extract(a *Archive, dir string) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -173,7 +156,9 @@ func Extract(a *Archive, dir string) error {
 	return nil
 }
 
-// FromDir constructs an archive from contents of dir.
+// FromDir reads files below dir in lexical path order. It stores relative
+// paths with forward slashes and follows symlinks to files. Empty directories
+// and file modes are not recorded.
 func FromDir(dir string) (*Archive, error) {
 	a := new(Archive)
 

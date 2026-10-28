@@ -48,7 +48,9 @@ func helperCheck(t *testing.T, label, logPath string) check {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return check{Run: []string{executable, "-test.run=^TestCheckProcess$", "--", "precommit-helper", label, logPath}}
+	return check{
+		Run: []string{executable, "-test.run=^TestCheckProcess$", "--", "precommit-helper", label, logPath},
+	}
 }
 
 func setupRepo(t *testing.T, checks []check) {
@@ -63,7 +65,14 @@ func setupRepo(t *testing.T, checks []check) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ar := &txtar.Archive{Files: []txtar.File{{Name: "pre-commit.json", Data: data}}}
+	ar := &txtar.Archive{
+		Files: []txtar.File{
+			{
+				Name: "pre-commit.json",
+				Data: data,
+			},
+		},
+	}
 	if err := os.WriteFile(filepath.Join(root, ".devtools", "config.txtar"), txtar.Format(ar), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +127,9 @@ func TestRealMainPlainOutput(t *testing.T) {
 func TestRealMainNoChecks(t *testing.T) {
 	setupRepo(t, nil)
 	clitest.Run(t, func(t *testing.T) cli.AppFunc { return realMain }, map[string]clitest.Case[cli.AppFunc]{
-		"empty": {WantNothingPrinted: true},
+		"empty": {
+			WantNothingPrinted: true,
+		},
 	})
 }
 
@@ -144,7 +155,9 @@ func TestRealMainFailure(t *testing.T) {
 	})
 }
 
-type errorWriter struct{ err error }
+type errorWriter struct {
+	err error
+}
 
 func (w errorWriter) Write([]byte) (int, error) { return 0, w.err }
 
@@ -157,13 +170,17 @@ func TestRealMainOutputError(t *testing.T) {
 			}
 			setupRepo(t, []check{helperCheck(t, label, filepath.Join(t.TempDir(), "checks.log"))})
 			errWrite := errors.New("output unavailable")
-			tc := clitest.Case[cli.AppFunc]{WantErr: errWrite}
+			tc := clitest.Case[cli.AppFunc]{
+				WantErr: errWrite,
+			}
 			if fails {
 				tc.WantErrType = &exec.ExitError{}
 			}
 			clitest.Run(t, func(t *testing.T) cli.AppFunc {
 				return func(ctx context.Context) error {
-					cli.GetEnv(ctx).Stdout = errorWriter{errWrite}
+					cli.GetEnv(ctx).Stdout = errorWriter{
+						errWrite,
+					}
 					return realMain(ctx)
 				}
 			}, map[string]clitest.Case[cli.AppFunc]{"output error": tc})
@@ -181,8 +198,12 @@ func TestRealMainTerminal(t *testing.T) {
 		fails bool
 	}{
 		"complete": {},
-		"failed":   {fails: true},
-		"CI":       {isCI: true},
+		"failed": {
+			fails: true,
+		},
+		"CI": {
+			isCI: true,
+		},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -196,7 +217,9 @@ func TestRealMainTerminal(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { out.Close() })
-			c := clitest.Case[cli.AppFunc]{Env: map[string]string{"CI": fmt.Sprint(tc.isCI)}}
+			c := clitest.Case[cli.AppFunc]{
+				Env: map[string]string{"CI": fmt.Sprint(tc.isCI)},
+			}
 			if tc.fails {
 				c.WantErrType = &exec.ExitError{}
 			}

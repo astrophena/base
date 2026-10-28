@@ -121,7 +121,10 @@ func TestServerMetrics(t *testing.T) {
 		w.WriteHeader(http.StatusCreated)
 		w.Write([]byte("ok"))
 	})
-	s := &Server{Mux: mux, MetricsEndpoint: "public"}
+	s := &Server{
+		Mux:             mux,
+		MetricsEndpoint: "public",
+	}
 	ctx := metrics.Put(context.Background(), r)
 	for _, target := range []string{"/artifact/private-name", "/absent"} {
 		rec := httptest.NewRecorder()
@@ -175,7 +178,12 @@ func TestHijackedConnectionMetrics(t *testing.T) {
 	})
 	ready := make(chan struct{})
 	sock := filepath.Join(t.TempDir(), "web.sock")
-	s := &Server{Addr: sock, Mux: mux, MetricsEndpoint: "admin", Ready: func() { close(ready) }}
+	s := &Server{
+		Addr:            sock,
+		Mux:             mux,
+		MetricsEndpoint: "admin",
+		Ready:           func() { close(ready) },
+	}
 	ctx, cancel := context.WithCancel(metrics.Put(context.Background(), r))
 	defer cancel()
 	errCh := make(chan error, 1)

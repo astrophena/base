@@ -37,7 +37,9 @@ func (a *metricApp) Run(ctx context.Context) error {
 
 func TestAdapterMetricsContext(t *testing.T) {
 	a := new(metricApp)
-	if err := (&adapter{svc: a}).Run(context.Background()); !errors.Is(err, errEndMetricApp) {
+	if err := (&adapter{
+		svc: a,
+	}).Run(context.Background()); !errors.Is(err, errEndMetricApp) {
 		t.Fatalf("Run error = %v", err)
 	}
 	var buf bytes.Buffer
@@ -60,7 +62,11 @@ func TestAdminMetricsRoute(t *testing.T) {
 			if err := mountMetrics(mux, debuggable, r); err != nil {
 				t.Fatal(err)
 			}
-			s := &web.Server{Mux: mux, Debuggable: debuggable, MetricsEndpoint: "admin"}
+			s := &web.Server{
+				Mux:             mux,
+				Debuggable:      debuggable,
+				MetricsEndpoint: "admin",
+			}
 			ctx := metrics.Put(context.Background(), r)
 			rec := httptest.NewRecorder()
 			s.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/debug/metrics", nil).WithContext(ctx))

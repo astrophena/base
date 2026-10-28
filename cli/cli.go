@@ -2,67 +2,6 @@
 // Use of this source code is governed by the ISC
 // license that can be found in the LICENSE.md file.
 
-// Package cli provides a framework for creating simple command-line applications.
-//
-// To create a CLI application, implement the [App] interface or use [AppFunc] for simple
-// one-off commands. Then, pass an instance of your app to [Main] in your main function.
-//
-//	package main
-//
-//	import (
-//		"context"
-//		"flag"
-//		"log/slog"
-//
-//		"go.astrophena.name/base/cli"
-//		"go.astrophena.name/base/logger"
-//	)
-//
-//	func main() {
-//		cli.Main(new(myApp))
-//	}
-//
-//	type myApp struct {
-//		name string
-//	}
-//
-//	func (a *myApp) Flags(fs *flag.FlagSet) {
-//		fs.StringVar(&a.name, "name", "World", "Name to greet.")
-//	}
-//
-//	func (a *myApp) Run(ctx context.Context) error {
-//		logger.Info(ctx, "Hello", slog.String("name", a.name))
-//		return nil
-//	}
-//
-// # Documentation
-//
-// By creating a specific doc.go file, you can use the same text for both your Go package documentation
-// (visible via "go doc") and your CLI help message (visible via "-help").
-//
-// Create a file named doc.go in your main package:
-//
-//	// Copyright ...
-//
-//	/*
-//	Mytool does something useful.
-//
-//	It has several features...
-//	*/
-//	package main
-//
-//	import (
-//		_ "embed"
-//
-//		"go.astrophena.name/base/cli"
-//	)
-//
-//	//go:embed doc.go
-//	var doc []byte
-//
-//	func init() { cli.SetDocComment(doc) }
-//
-// The comment must be enclosed in "/*" and "*/" markers, each on their own line.
 package cli
 
 import (
@@ -91,7 +30,12 @@ import (
 	"golang.org/x/term"
 )
 
-// Main runs an [App].
+// Main runs app using the process arguments and standard streams.
+// It sets up logging and cancels the context when an interrupt arrives.
+//
+// Main returns on success and exits with status 1 on any error, including
+// [flag.ErrHelp] and [ErrExitVersion]. Errors already printed by flag parsing
+// and ErrExitVersion are not printed again.
 func Main(app App) {
 	// Pre-parse flags to configure the logger before anything else.
 	level := new(slog.LevelVar)
@@ -99,7 +43,9 @@ func Main(app App) {
 
 	fs := flag.NewFlagSet(os.Args[0], flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	fs.Var(logLevelFlag{level}, "log-level", "Log level (debug, info, warn, error).")
+	fs.Var(logLevelFlag{
+		level,
+	}, "log-level", "Log level (debug, info, warn, error).")
 	fs.Parse(os.Args[1:]) // Ignore errors; we only care about log-level.
 
 	l := newLogger(os.Stderr, level)
@@ -139,7 +85,9 @@ func (v logLevelFlag) Set(s string) error {
 	return nil
 }
 
-type unprintableError struct{ err error }
+type unprintableError struct {
+	err error
+}
 
 func (e *unprintableError) Error() string { return e.err.Error() }
 func (e *unprintableError) Unwrap() error { return e.err }
@@ -152,15 +100,18 @@ func isPrintableError(err error) bool {
 	return !errors.As(err, &ue)
 }
 
-// ErrExitVersion signals that the application should exit successfully after
-// printing the version information.
-var ErrExitVersion = &unprintableError{errors.New("version flag exit")}
+// ErrExitVersion is returned by [Run] after its -version flag prints build
+// information to stderr. [Main] suppresses the error text and exits with status 1.
+var ErrExitVersion = &unprintableError{
+	errors.New("version flag exit"),
+}
 
-// ErrInvalidArgs indicates that the user provided invalid command-line
-// arguments. It should be wrapped with more specific context about the error.
+// ErrInvalidArgs reports invalid command-line arguments. Wrap it with details
+// about the invalid argument.
 var ErrInvalidArgs = errors.New("invalid arguments")
 
-// App represents a runnable command-line application.
+// App runs a command. Run receives the parsed arguments and streams through
+// [GetEnv]. It must return when its context is canceled.
 type App interface {
 	Run(context.Context) error
 }
@@ -172,18 +123,17 @@ type HasFlags interface {
 	Flags(*flag.FlagSet)
 }
 
-// AppFunc is an adapter to allow the use of ordinary functions as an App.
+// AppFunc adapts a function to [App].
 type AppFunc func(context.Context) error
 
-// Run calls the underlying function.
+// Run calls f with ctx.
 func (f AppFunc) Run(ctx context.Context) error {
 	return f(ctx)
 }
 
 var envKey = ctxkey.New[*Env]("cli.Env", nil)
 
-// GetEnv retrieves the application's environment from a context.
-// If the context has no environment, it returns one based on the current OS.
+// GetEnv returns the environment stored in ctx, or [OSEnv] if none is set.
 func GetEnv(ctx context.Context) *Env {
 	if e, ok := envKey.ValueOk(ctx); ok {
 		return e
@@ -191,11 +141,13 @@ func GetEnv(ctx context.Context) *Env {
 	return OSEnv()
 }
 
-// WithEnv returns a new context that carries the provided [Env].
+// WithEnv returns a child of ctx with environment e.
 func WithEnv(ctx context.Context, e *Env) context.Context { return envKey.WithValue(ctx, e) }
 
-// Env encapsulates the application's environment, including arguments,
-// standard I/O streams, and environment variables.
+// Env holds a command's arguments, streams, and environment lookup.
+// Start with [OSEnv] or set the streams and Getenv explicitly. [Run] replaces
+// Args with the positional arguments after flag parsing. Do not share an Env
+// between concurrent Run calls.
 type Env struct {
 	Args   []string
 	Getenv func(string) string
@@ -204,7 +156,7 @@ type Env struct {
 	Stderr io.Writer
 }
 
-// OSEnv creates an [Env] based on the current operating system environment.
+// OSEnv returns the OS arguments, streams, and environment lookup.
 func OSEnv() *Env {
 	return &Env{
 		Args:   os.Args[1:],
@@ -215,7 +167,16 @@ func OSEnv() *Env {
 	}
 }
 
-// Run executes an [App] within the provided context.
+// Run parses flags and calls app.Run using the environment returned by [GetEnv].
+//
+// It registers flags from [HasFlags] and adds -cpuprofile, -memprofile,
+// -version, and -log-level. An app may define its own -version and -log-level
+// flags. If ctx has no logger, Run sets one up on the environment's stderr.
+//
+// Run returns parsing, profiling, or app errors, or [ErrExitVersion] after
+// printing the version. Flag parsing prints help and parsing errors to stderr.
+// Run updates [Env.Args] after parsing succeeds, except when handling -version.
+// Use [Main] for process exit and interrupt handling.
 func Run(ctx context.Context, app App) error {
 	name := version.CmdName()
 
@@ -246,14 +207,18 @@ func Run(ctx context.Context, app App) error {
 
 	// Add log-level flag if not already defined by the app.
 	if flags.Lookup("log-level") == nil {
-		flags.Var(logLevelFlag{logger.LevelVar(ctx)}, "log-level", "Log level (debug, info, warn, error).")
+		flags.Var(logLevelFlag{
+			logger.LevelVar(ctx),
+		}, "log-level", "Log level (debug, info, warn, error).")
 	}
 
 	flags.Usage = usage(flags, env)
 	flags.SetOutput(env.Stderr)
 	if err := flags.Parse(env.Args); err != nil {
 		// Already printed to stderr by flag package, so mark as an unprintable error.
-		return &unprintableError{err}
+		return &unprintableError{
+			err,
+		}
 	}
 	if *cpuProfile != "" {
 		f, err := os.Create(*cpuProfile)
@@ -295,7 +260,10 @@ func Run(ctx context.Context, app App) error {
 
 func newLogger(w io.Writer, level *slog.LevelVar) *logger.Logger {
 	l := logger.New(level)
-	opts := &tint.Options{Level: l.Level, TimeFormat: time.Kitchen}
+	opts := &tint.Options{
+		Level:      l.Level,
+		TimeFormat: time.Kitchen,
+	}
 
 	var handler slog.Handler
 	if f, ok := w.(*os.File); ok && IsTerminal(int(f.Fd())) {
@@ -366,7 +334,18 @@ var (
 	doc    syncx.Lazy[string]
 )
 
-// SetDocComment sets the application's documentation, displayed in the help message.
+// SetDocComment uses the block comment in src as the command's help text.
+// Call it during initialization; the text is cached on first use. The opening
+// /* and closing */ must each be on a line by themselves.
+//
+// Embed the main package's doc.go to use its package comment as help text:
+//
+//	import _ "embed"
+//
+//	//go:embed doc.go
+//	var doc []byte
+//
+//	func init() { cli.SetDocComment(doc) }
 func SetDocComment(src []byte) { docSrc = src }
 
 func parseDocComment() string {

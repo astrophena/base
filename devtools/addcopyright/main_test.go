@@ -35,9 +35,11 @@ func TestProcessFiles(t *testing.T) {
 
 		// Separate config files (prefixed with "config/") from source files.
 		// Config files are assembled into .devtools/config.txtar.
-		var configAr txtar.Archive
-		var sourceFiles []txtar.File
-		var check, dry bool
+		var (
+			configAr    txtar.Archive
+			sourceFiles []txtar.File
+			check, dry  bool
+		)
 		for _, f := range tca.Files {
 			if after, ok := strings.CutPrefix(f.Name, "config/"); ok {
 				if after == "flags" {
@@ -69,7 +71,9 @@ func TestProcessFiles(t *testing.T) {
 		}
 
 		// Extract source files.
-		srcAr := &txtar.Archive{Files: sourceFiles}
+		srcAr := &txtar.Archive{
+			Files: sourceFiles,
+		}
 		testutil.ExtractTxtar(t, srcAr, dir)
 
 		cfg, err := parseConfig(dir)
@@ -183,7 +187,9 @@ func TestIsExcluded(t *testing.T) {
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			cfg := &config{exclusions: tc.exclusions}
+			cfg := &config{
+				exclusions: tc.exclusions,
+			}
 			testutil.AssertEqual(t, cfg.isExcluded(tc.path), tc.want)
 		})
 	}
