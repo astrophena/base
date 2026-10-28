@@ -1,0 +1,32 @@
+-- complete --
+{"Total":4,"Current":4,"Width":80,"Title":"checking"}
+-- aborted --
+{"Total":4,"Current":1,"Width":80,"Title":"checking"}
+-- failed --
+{"Total":4,"Current":2,"Width":80,"Title":"checking","Failed":true}
+-- command --
+{"Total":5,"Current":1,"Width":80,"Title":"Running check go tool staticcheck ./..."}
+-- long-command --
+{"Total":5,"Current":1,"Width":80,"Title":"Running check deno check services/deploy/internal/admin/frontend"}
+-- narrow --
+{"Total":4,"Current":1,"Width":40,"Title":"checking"}
+-- tiny --
+{"Total":4,"Current":1,"Width":12,"Title":"checking","Failed":true}
+-- one-column --
+{"Total":4,"Current":1,"Width":1,"Title":"checking"}
+-- wide-title --
+{"Total":4,"Current":4,"Width":48,"Title":"检查检查检查检查检查检查检查检查检查检查"}
+-- combining-title --
+{"Total":4,"Current":4,"Width":48,"Title":"éééééééééééééééééééé"}
+-- emoji-title --
+{"Total":4,"Current":4,"Width":48,"Title":"⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️⚠️"}
+-- flag-title --
+{"Total":4,"Current":4,"Width":48,"Title":"🇬🇧 verify long command output"}
+-- keycap-title --
+{"Total":4,"Current":4,"Width":48,"Title":"1⃣1⃣1⃣1⃣1⃣1⃣1⃣1⃣1⃣1⃣"}
+-- control-characters --
+{"Total":1,"Current":1,"Width":80,"Title":"check\r\ncommand\t\u001b[31m"}
+-- empty --
+{"Total":0,"Current":0,"Width":80}
+-- overrun --
+{"Total":1,"Current":3,"Width":80}

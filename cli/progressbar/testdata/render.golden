@@ -1,0 +1,32 @@
+-- complete --
+checking |████████████████████████████████████████| 4/4 [100%] in 0.0s
+-- aborted --
+checking |██████████⚠︎                             | (!) 1/4 [25%] in 0.0s
+-- failed --
+checking |████████████████████✗︎                   | (!) 2/4 [50%] in 0.0s
+-- command --
+Running check go tool staticcheck ./... |███⚠︎           | (!) 1/5 [20%] in 0.0s
+-- long-command --
+Running check deno check services/deploy/in... |█⚠︎      | (!) 1/5 [20%] in 0.0s
+-- narrow --
+che... |██⚠︎     | (!) 1/4 [25%] in 0.0s
+-- tiny --
+(!) 1/4 ...
+-- one-column --
+
+-- wide-title --
+检查检查检查检... |████████| 4/4 [100%] in 0.0s
+-- combining-title --
+éééééééééééééé... |████████| 4/4 [100%] in 0.0s
+-- emoji-title --
+⚠️⚠️⚠️⚠️⚠️⚠️⚠️... |████████| 4/4 [100%] in 0.0s
+-- flag-title --
+🇬🇧 verify lo... |████████| 4/4 [100%] in 0.0s
+-- keycap-title --
+1⃣1⃣1⃣1⃣1⃣1⃣1⃣... |████████| 4/4 [100%] in 0.0s
+-- control-characters --
+check  command  [31m |█████████████████████████████████████| 1/1 [100%] in 0.0s
+-- empty --
+|████████████████████████████████████████| 0/0 [100%] in 0.0s
+-- overrun --
+|████████████████████████████████████████| 1/1 [100%] in 0.0s
