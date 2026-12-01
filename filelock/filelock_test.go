@@ -24,6 +24,7 @@ func TestLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer f.Close()
 	if !IsLocked(path) {
 		t.Fatal("acquired file is unlocked")
 	}
@@ -39,4 +40,10 @@ func TestLock(t *testing.T) {
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("lock file disappeared: %v", err)
 	}
+
+	f, err = Acquire(path)
+	if err != nil {
+		t.Fatalf("reacquire: %v", err)
+	}
+	defer f.Close()
 }

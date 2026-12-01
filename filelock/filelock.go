@@ -2,21 +2,22 @@
 // Use of this source code is governed by the ISC
 // license that can be found in the LICENSE.md file.
 
-// Package filelock acquires advisory file locks without waiting.
+// Package filelock acquires file locks without waiting.
 package filelock
 
 import (
 	"errors"
 	"os"
-	"syscall"
 )
 
 // ErrLocked means the lock is already held.
 var ErrLocked = errors.New("file is locked")
 
-// Acquire acquires an exclusive advisory lock on path without waiting.
+// Acquire acquires an exclusive lock on path without waiting.
 // It creates a missing file with mode 0644 and returns [ErrLocked] if the lock
 // is already held. Other filesystem errors are returned unchanged.
+//
+// Locks are advisory on Unix and mandatory on Windows.
 //
 // Close the returned file to release the lock. The file remains on disk;
 // do not remove it while other callers may still be using it.
@@ -27,11 +28,8 @@ func Acquire(path string) (*os.File, error) {
 		return nil, err
 	}
 
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err := lock(f); err != nil {
 		f.Close()
-		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return nil, ErrLocked
-		}
 		return nil, err
 	}
 	return f, nil
@@ -47,6 +45,5 @@ func IsLocked(path string) bool {
 	}
 	defer f.Close()
 
-	err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-	return errors.Is(err, syscall.EWOULDBLOCK)
+	return errors.Is(lock(f), ErrLocked)
 }
